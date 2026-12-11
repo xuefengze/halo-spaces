@@ -169,7 +169,35 @@ class EnhancerMailkarten {
       own = row.view.getMsgHdrAt(row._index);
     } catch {} // gewollt: Zeile nicht mehr in der Ansicht, dann ohne eigene Mail
     const persons = personsFor(hdr, outgoing);
-    const label = persons.map(p => senderLabel(p.name, p.email)).filter(Boolean).join(", ");
+    const key = persons.map(p => p.email || p.name).join(",");
+    el.dataset.mcSenderKey = key;
+    const labelWith = hits => persons.map((p, i) => senderLabel(hits?.[i]?.displayName || p.name, p.email)).filter(Boolean).join(", ");
+    const hits = CardBookBridge.active ? persons.map(p => p.email ? CardBookBridge.peek(p.email) : null) : null;
+    const hasCb = Boolean(hits?.some(h => h?.displayName));
+    const label = labelWith(hits);
+    if (CardBookBridge.active && persons.some((p, i) => p.email && hits[i] === undefined)) {
+      Promise.all(persons.map(p => p.email ? CardBookBridge.lookup(p.email) : null)).then(resolved => {
+        if (el.dataset.mcSenderKey != key || !resolved.some(h => h?.displayName)) {
+          return;
+        }
+        const next = labelWith(resolved);
+        if (next && el.textContent != next) {
+          el.textContent = next;
+          if (!el.title) {
+            el.title = persons.map(p => p.email || p.name).filter(Boolean).join(", ");
+          }
+        }
+      });
+    }
+    if (hasCb) {
+      if (label && el.textContent != label) {
+        el.textContent = label;
+        if (!el.title) {
+          el.title = persons.map(p => p.email || p.name).filter(Boolean).join(", ");
+        }
+      }
+      return;
+    }
     if (own && own != hdr && (own.messageKey != hdr.messageKey || own.folder?.URI != hdr.folder?.URI)) {
       if (label && el.textContent != label) {
         el.textContent = label;
@@ -1279,6 +1307,24 @@ class EnhancerMailkarten {
         // bei eigenen Adressen (mehrere Identitäten, kein Kontakt) schreibt
         // Thunderbird „Name <Adresse>“ – davon nur den Namen
         let name = (li.displayName || "").trim().replace(/^"?(.*?)"?\s*<[^<>\s]+@[^<>\s]+>$/, "$1").trim();
+        if (CardBookBridge.active && email) {
+          const cbName = (li.headerContactsInfo?.found && li.headerContactsInfo.displayName)
+            || CardBookBridge.peek(email)?.displayName || "";
+          if (cbName) {
+            name = cbName;
+          } else if (CardBookBridge.peek(email) === undefined) {
+            CardBookBridge.lookup(email).then(cb => {
+              if (!cb?.displayName || li.emailAddress != email) {
+                return;
+              }
+              for (const el of [li.querySelector(".recipient-single-line"), li.querySelector(".recipient-multi-line-name")]) {
+                if (el && el.textContent != cb.displayName) {
+                  el.textContent = cb.displayName;
+                }
+              }
+            });
+          }
+        }
         if (email && li.id.startsWith("fromRecipient")) {
           name = senderLabel(name, email.toLowerCase());
         }
@@ -1825,7 +1871,7 @@ class EnhancerMailkarten {
     const { name = "", email = "" } = personsFor(hdr, outgoing)[0] || {};
 
     avatar.dataset.email = email;
-    const initials = initialsFor(name, email);
+    const initials = () => initialsFor((CardBookBridge.active && CardBookBridge.peek(email)?.displayName) || name, email);
     const show = result => {
       if (avatar.dataset.email != email) {
         return; // Zeile wurde inzwischen für eine andere Nachricht verwendet
@@ -1845,7 +1891,7 @@ class EnhancerMailkarten {
         avatar.classList.toggle("mc-small", !!result.small);
       } else {
         avatar.classList.remove("mc-has-img", "mc-small");
-        avatar.textContent = initials;
+        avatar.textContent = initials();
       }
     };
 

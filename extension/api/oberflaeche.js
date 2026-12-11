@@ -1779,6 +1779,21 @@ class EnhancerOberflaeche {
         sendOutboxInBackground();
       }
     });
+    const cardBookItem = doc.createXULElement("menuitem");
+    cardBookItem.id = "mcContextCardBook";
+    cardBookItem.setAttribute("label", tr("Add to CardBook…"));
+    cardBookItem.addEventListener("command", event => {
+      event.stopPropagation();
+      const person = cardBookItem._mcPerson;
+      if (!person?.email) {
+        return;
+      }
+      if (CardBookBridge.peek(person.email)?.found) {
+        CardBookBridge.openContact(person, win);
+      } else {
+        CardBookBridge.addContact(person, win);
+      }
+    });
     const remindSep = doc.createXULElement("menuseparator");
     remindSep.id = "mcContextRemindSep";
     const S = "-";
@@ -1792,7 +1807,7 @@ class EnhancerOberflaeche {
       relabel("mailContext-markAsNotJunk", "Mark as Not Spam"), "mailContext-ignoreThread", "mailContext-ignoreSubthread",
       "mailContext-watchThread", relabel("navContext-delete", "Delete"), "mailContext-cancel", S,
       "mailContext-archive", "mailContext-moveMenu", "mailContext-copyMenu", S,
-      "mailContext-calendar-convert-menu", S,
+      "mailContext-calendar-convert-menu", cardBookItem, S,
       filters, makeFilter, "mailContext-downloadSelected",
     ];
     const moved = [];
@@ -1861,6 +1876,27 @@ class EnhancerOberflaeche {
       } catch {} // gewollt: Mail ohne lesbaren Ordner, dann kein „Send“
       sendOutbox.hidden = !messages || !queued;
       filters.hidden = !messages || !enabled("cmd_applyFiltersToSelection");
+      // CardBook: Absender (in Gesendet/Entwürfen Empfänger) direkt hinzufügen oder bearbeiten
+      let outgoing = false;
+      try {
+        const F = Ci.nsMsgFolderFlags;
+        outgoing = !!win.gFolder?.isSpecialFolder(F.SentMail | F.Drafts | F.Queue | F.Templates, true);
+      } catch {}
+      const person = first ? personsFor(first, outgoing)[0] : null;
+      const showCb = CardBookBridge.active && messages && hdrs.length == 1 && !!person?.email;
+      cardBookItem.hidden = !showCb;
+      cardBookItem._mcPerson = showCb ? person : null;
+      if (showCb) {
+        const cached = CardBookBridge.peek(person.email);
+        cardBookItem.setAttribute("label", tr(cached?.found ? "Edit Contact in CardBook…" : "Add to CardBook…"));
+        if (cached === undefined) {
+          CardBookBridge.lookup(person.email).then(cb => {
+            if (!cardBookItem.hidden && cardBookItem._mcPerson?.email == person.email) {
+              cardBookItem.setAttribute("label", tr(cb?.found ? "Edit Contact in CardBook…" : "Add to CardBook…"));
+            }
+          });
+        }
+      }
       // „Erinnern“ (Remind.hookMenu) hinter die Antworten
       const remind = $("mcRemindMenu");
       if (remind && remind.previousElementSibling != remindSep) {
@@ -1879,7 +1915,7 @@ class EnhancerOberflaeche {
       off.forEach(el => el.removeAttribute("mc-ctx-off"));
       for (const [el, parent, next] of moved.reverse()) {
         // (auch „Create Rule from Message…“: blieb sonst stehen und stand nach einem Update ohne Neustart doppelt)
-        if (el == open || el == filters || el == makeFilter || el == sendOutbox || el.classList.contains("mc-ctx-sep")) {
+        if (el == open || el == filters || el == makeFilter || el == sendOutbox || el == cardBookItem || el.classList.contains("mc-ctx-sep")) {
           el.remove();
         } else if (parent) {
           parent.insertBefore(el, next?.parentNode == parent ? next : null);
