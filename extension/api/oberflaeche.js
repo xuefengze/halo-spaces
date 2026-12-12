@@ -1694,6 +1694,17 @@ class EnhancerOberflaeche {
           sss.unregisterSheet(body, sss.USER_SHEET);
         }
       });
+      // CardBook-Kontakt-Dialog (wdw_cardEdition.html): Ausrichtung, Abstände
+      // und Kapsel-Knöpfe passend zum Design (siehe cardbook-dialog.css)
+      const cbDialog = Services.io.newURI(`resource://mailcards/cardbook-dialog.css?v=${extensionVersion}`);
+      if (!sss.sheetRegistered(cbDialog, sss.USER_SHEET)) {
+        sss.loadAndRegisterSheet(cbDialog, sss.USER_SHEET);
+      }
+      this.restorers.push(() => {
+        if (sss.sheetRegistered(cbDialog, sss.USER_SHEET)) {
+          sss.unregisterSheet(cbDialog, sss.USER_SHEET);
+        }
+      });
     }
     if (!Services.prefs.getBoolPref("extensions.mailcards.appleIcons", true)) {
       return;
