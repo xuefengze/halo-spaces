@@ -66,30 +66,53 @@
     font-weight: 600 !important;
   }
 
-  /* Hauptbereich: sauberer Rand statt anliegender Kästen */
+  /* Hauptbereich: nie breiter als das Fenster (sonst verschieben lange
+     Kategorie-Tags die ganze Ansicht nach links und rechts) */
+  #wdw_cardEdition #zoomContainer > .body-container {
+    align-items: stretch !important;
+    overflow-x: hidden !important;
+    min-width: 0 !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+  }
+
   #wdw_cardEdition #editContainer {
     padding: 12px 16px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
     box-sizing: border-box !important;
   }
 
   #wdw_cardEdition #generalTabPanel {
     gap: 10px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
   }
 
-  /* Kopfbereich: Beschriftungen nicht mehr auf 200 px gestreckt, alle Felder bündig */
+  #wdw_cardEdition .fullWidth {
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+
+  /* Kopfbereich: feste Beschriftungsspalte, Tabelle bricht lange Kategorien um statt breiter zu werden */
   #wdw_cardEdition #generalTabPanel > .hbox.left-to-right:first-child {
     align-items: center !important;
     gap: 16px !important;
+    min-width: 0 !important;
   }
 
   #wdw_cardEdition #headerTable {
+    table-layout: fixed !important;
     border-spacing: 0 6px !important;
     width: 100% !important;
+    max-width: 100% !important;
   }
 
   #wdw_cardEdition #headerTable td:first-child {
-    min-width: 88px !important;
-    width: 1% !important;
+    width: 104px !important;
+    min-width: 104px !important;
     white-space: nowrap !important;
     padding-inline-end: 12px !important;
     vertical-align: middle !important;
@@ -98,6 +121,12 @@
   #wdw_cardEdition #headerTable td:not(:first-child) {
     width: auto !important;
     max-width: none !important;
+    min-width: 0 !important;
+  }
+
+  #wdw_cardEdition #headerTable td:not(:first-child) > .hbox {
+    min-width: 0 !important;
+    max-width: 100% !important;
   }
 
   #wdw_cardEdition #headerTable label.boldFont {
@@ -125,8 +154,47 @@
     color: var(--mt-text-secondary) !important;
   }
 
+  /* Kategorie-Feld und ausgewählte Kategorie-Tags: sauber umbrechen statt die Tabelle zu sprengen */
+  #wdw_cardEdition #categoriesInputDropDown {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+  }
+
+  #wdw_cardEdition #categoriesInputDropDown .dropdownContainer {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    flex-wrap: wrap !important;
+    gap: 4px 6px !important;
+    box-sizing: border-box !important;
+  }
+
+  #wdw_cardEdition #categoriesInputDropDown .dropdownContainer > input {
+    flex: 1 1 130px !important;
+    min-width: 96px !important;
+    max-width: 100% !important;
+    margin-inline-end: 0 !important;
+  }
+
+  #wdw_cardEdition #categoriesInputDropDown .dropdownContainer > div.listitem {
+    max-width: 100% !important;
+    min-width: 0 !important;
+    flex-wrap: wrap !important;
+    gap: 4px !important;
+  }
+
+  #wdw_cardEdition #categoriesInputDropDown .dropdownContainer > div.listitem > div.item {
+    max-width: 100% !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    margin: 0 !important;
+  }
+
   #wdw_cardEdition #imageBox {
     padding-inline: 4px !important;
+    flex-shrink: 0 !important;
   }
 
   /* Kästen (Persönliches, Berufliches, E-Mail, Telefon, Adresse …) */
@@ -137,23 +205,83 @@
     box-shadow: none !important;
     padding: 10px 12px !important;
     margin: 0 !important;
+    box-sizing: border-box !important;
   }
 
   #wdw_cardEdition #generalTabPanel > .hbox.left-to-right:nth-child(2) {
     gap: 10px !important;
     align-items: stretch !important;
+    min-width: 0 !important;
   }
 
   #wdw_cardEdition #personalGroupbox,
   #wdw_cardEdition #orgGroupbox {
     flex: 1 1 0 !important;
     min-width: 0 !important;
+    overflow: hidden !important;
+  }
+
+  #wdw_cardEdition #personalTable,
+  #wdw_cardEdition #orgTable {
+    width: 100% !important;
+    border-spacing: 0 4px !important;
+  }
+
+  #wdw_cardEdition #personalTable tr.indentRow td:first-child,
+  #wdw_cardEdition #orgTable tr.indentRow td:first-child {
+    padding-left: 0 !important;
+    padding-inline-end: 8px !important;
+    white-space: nowrap !important;
+    width: 1% !important;
+  }
+
+  #wdw_cardEdition #personalTable td:not(:first-child),
+  #wdw_cardEdition #orgTable td:not(:first-child) {
+    min-width: 0 !important;
+    width: auto !important;
+  }
+
+  #wdw_cardEdition #personalTable input[type="text"],
+  #wdw_cardEdition #orgTable input[type="text"] {
+    flex: 1 1 auto !important;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  /* Datumsfelder (Geburtstag / Jahrestag): kompakt, damit sie im Kasten bleiben */
+  #wdw_cardEdition .dateContainer {
+    gap: 4px !important;
+    min-width: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  #wdw_cardEdition .dateContainer #year {
+    width: 58px !important;
+    min-width: 52px !important;
+    flex: 0 0 58px !important;
+    padding: 3px 4px !important;
+  }
+
+  #wdw_cardEdition .dateContainer #month,
+  #wdw_cardEdition .dateContainer #day {
+    flex: 1 1 0 !important;
+    min-width: 44px !important;
+    max-width: none !important;
+    padding: 3px 4px !important;
+  }
+
+  #wdw_cardEdition .dateContainer #datePicker {
+    margin-right: 0 !important;
+    flex-shrink: 0 !important;
   }
 
   #wdw_cardEdition #typesGroupbox {
     display: flex !important;
     flex-direction: column !important;
     gap: 8px !important;
+    width: 100% !important;
+    min-width: 0 !important;
   }
 
   /* E-Mail-, Telefon-, Adress- und Chat-Zeilen: Typ-Liste kompakter, damit die Adresse ganz Platz hat */
