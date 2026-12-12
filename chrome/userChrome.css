@@ -3308,8 +3308,9 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   align-items: center !important;
   gap: 6px 10px !important;
   padding: 6px 12px !important;
-  padding-inline-start: calc(12px + var(--mc-tl-flow, 0px)) !important;
-  background: var(--mt-window) !important;
+  padding-inline-start: calc(max(var(--mc-sb-left, 0px), var(--mc-tl-flow, 0px)) + 12px) !important;
+  padding-inline-end: calc(var(--mc-sb-right, 0px) + 12px) !important;
+  background: linear-gradient(to right, var(--mt-sidebar) 0 var(--mc-sb-left, 0px), var(--mt-window) var(--mc-sb-left, 0px)) !important;
   border-bottom: var(--mt-hairline) solid var(--mt-pane-line) !important;
   font: 400 calc(12px * var(--mt-font-scale, 1)) -apple-system, BlinkMacSystemFont, system-ui, sans-serif !important;
   color: var(--mt-text) !important;
