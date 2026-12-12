@@ -598,27 +598,61 @@ class EnhancerMailkarten {
   // Adressmenü im Mailkopf (Klick auf Absender, An, Cc): „Search for <Name>“
   // wie Apple Mail, sucht wie „Search“ am Kontakt alle Mails von und an diese
   // Adresse über alle Postfächer im Mail-Space. Steht unter den
-  // Kontakt-Einträgen; Thunderbirds Einträge bleiben unverändert
+  // Kontakt-Einträgen; bei aktivem CardBook werden auch Karten in der
+  // Konversationsansicht an CardBook angebunden
   hookAddressSearch(doc) {
     const win = doc?.defaultView;
     const popup = doc?.getElementById("emailAddressPopup");
     if (!win || !popup || doc.getElementById("mcSearchAddressItem")) {
       return;
     }
+    CardBookBridge.attachMessageWindow(win);
     const item = doc.createXULElement("menuitem");
     item.id = "mcSearchAddressItem";
     item.className = "menuitem-iconic";
+    const cbItem = doc.createXULElement("menuitem");
+    cbItem.id = "mcCardBookAddressItem";
+    cbItem.className = "menuitem-iconic";
+    cbItem.hidden = true;
     const anchor = doc.getElementById("sendMailToItem");
+    popup.insertBefore(cbItem, anchor?.parentNode == popup ? anchor : null);
     popup.insertBefore(item, anchor?.parentNode == popup ? anchor : null);
+    const TB_AB_ITEMS = ["addToAddressBookItem", "editContactItem", "viewContactItem"];
     const showing = event => {
       if (event.target != popup) {
         return;
+      }
+      if (CardBookBridge.active) {
+        CardBookBridge.attachMessageWindow(win);
       }
       const field = popup.headerField;
       const email = field?.emailAddress || "";
       const name = (field?.displayName || "").trim().replace(/^"?(.*?)"?\s*<[^<>\s]+@[^<>\s]+>$/, "$1").trim();
       item.hidden = !email;
       item.setAttribute("label", tr("Search for “{name}”", { name: name || email }));
+      // Wenn CardBook aktiv ist, dessen eigenes Adressmenü aber hier nicht greift
+      // (z. B. älteres CardBook oder Konversationskarte), eigenen Eintrag zeigen
+      const hasNativeCb = !!popup.querySelector(`[data-headeraddressmenus="${CardBookBridge.ID}"]:not([hidden])`);
+      const showFallback = CardBookBridge.active && !!email && !hasNativeCb;
+      cbItem.hidden = !showFallback;
+      cbItem._mcPerson = showFallback ? { email, name } : null;
+      if (showFallback) {
+        for (const id of TB_AB_ITEMS) {
+          const el = doc.getElementById(id);
+          if (el) {
+            el.hidden = true;
+          }
+        }
+        const cached = CardBookBridge.peek(email);
+        cbItem.setAttribute("label", tr(cached?.found ? "Edit Contact in CardBook…" : "Add to CardBook…"));
+        if (cached === undefined) {
+          CardBookBridge.lookup(email).then(cb => {
+            if (!cbItem.hidden && cbItem._mcPerson?.email == email) {
+              cbItem.setAttribute("label", tr(cb?.found ? "Edit Contact in CardBook…" : "Add to CardBook…"));
+            }
+          });
+        }
+      }
     };
     const command = event => {
       event.stopPropagation();
@@ -636,11 +670,25 @@ class EnhancerMailkarten {
         this.contactMailSearch(top, email);
       }
     };
+    const cbCommand = event => {
+      event.stopPropagation();
+      const person = cbItem._mcPerson;
+      if (!person?.email) {
+        return;
+      }
+      if (CardBookBridge.peek(person.email)?.found) {
+        CardBookBridge.openContact(person, win);
+      } else {
+        CardBookBridge.addContact(person, win);
+      }
+    };
     popup.addEventListener("popupshowing", showing);
     item.addEventListener("command", command);
+    cbItem.addEventListener("command", cbCommand);
     this.addWinRestorer(win, () => {
       popup.removeEventListener("popupshowing", showing);
       item.remove();
+      cbItem.remove();
     });
   }
 

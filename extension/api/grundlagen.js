@@ -957,30 +957,56 @@ const CardBookBridge = {
     ].join("\r\n");
   },
 
-  // Direkter Zugriff auf CardBooks Experiment-API headerContacts (ab CardBook 120):
-  // liefert Name + Foto aus CardBooks IndexedDB und öffnet den echten Kontakt-Dialog
-  headerContactsApi() {
+  cardBookApi(name) {
     try {
       const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
       const ext = ExtensionParent?.GlobalManager?.getExtension?.(this.ID);
-      const api = ext?.experimentAPIManager?.apis?.get?.("headerContacts")
-        || ext?.apiManager?.apis?.get?.("headerContacts")
+      return ext?.experimentAPIManager?.apis?.get?.(name)
+        || ext?.apiManager?.apis?.get?.(name)
         || null;
-      if (api && api != this._hookedApi && typeof api.refresh == "function") {
-        this._unhookRefresh();
-        const orig = api.refresh;
-        this._hookedApi = api;
-        this._origRefresh = orig;
-        api.refresh = (...args) => {
-          const res = orig.apply(api, args);
-          this.invalidate();
-          return res;
-        };
-      }
-      return api;
     } catch {
       return null;
     }
+  },
+
+  // Direkter Zugriff auf CardBooks Experiment-API headerContacts (ab CardBook 120):
+  // liefert Name + Foto aus CardBooks IndexedDB und öffnet den echten Kontakt-Dialog
+  headerContactsApi() {
+    const api = this.cardBookApi("headerContacts");
+    if (api && api != this._hookedApi && typeof api.refresh == "function") {
+      this._unhookRefresh();
+      const orig = api.refresh;
+      this._hookedApi = api;
+      this._origRefresh = orig;
+      api.refresh = (...args) => {
+        const res = orig.apply(api, args);
+        this.invalidate();
+        return res;
+      };
+    }
+    return api;
+  },
+
+  // Konversationsansicht (#mcConversation) legt für jede Mail ein eigenes
+  // about:message-Dokument an – CardBooks headerContacts und headerAddressMenus
+  // beobachten nur #messageBrowser und würden diese Dokumente sonst übersehen
+  attachMessageWindow(win) {
+    if (!this.active || !win) {
+      return false;
+    }
+    let attached = false;
+    for (const name of ["headerContacts", "headerAddressMenus"]) {
+      const api = this.cardBookApi(name);
+      if (api && typeof api.addToWindow == "function") {
+        try {
+          api.addToWindow(win);
+          if (name == "headerAddressMenus") {
+            attached = true;
+          }
+        } catch {}
+      }
+    }
+    return attached;
   },
 
   _unhookRefresh() {
