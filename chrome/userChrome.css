@@ -3293,9 +3293,402 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   min-width: min(160px, var(--mc-search-fit, 160px), var(--mc-search-lock, 160px)) !important;
 }
 
-/* Im Mail-Bereich übernimmt #mcSearchBar über Liste + Inhalt die Suche */
+/* Im Mail-Bereich übernimmt #mcSearchBar ganz oben die Suche */
 :root[mc-mail] #unifiedToolbarContent > li[item-id="search-bar"] {
   display: none !important;
+}
+
+:root:not([mc-mail]) #mcSearchBar {
+  display: none !important;
+}
+
+#mcSearchBar {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 6px 10px !important;
+  padding: 6px 12px !important;
+  padding-inline-start: calc(12px + var(--mc-tl-flow, 0px)) !important;
+  background: var(--mt-window) !important;
+  border-bottom: var(--mt-hairline) solid var(--mt-pane-line) !important;
+  font: 400 calc(12px * var(--mt-font-scale, 1)) -apple-system, BlinkMacSystemFont, system-ui, sans-serif !important;
+  color: var(--mt-text) !important;
+  position: relative !important;
+  z-index: 30 !important;
+  box-sizing: border-box !important;
+  -moz-window-dragging: no-drag !important;
+}
+
+#mcSearchBar .mc-sb-field {
+  position: relative !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  min-width: 0 !important;
+}
+
+#mcSearchBar .mc-sb-person { flex: 1 1 140px !important; max-width: 220px !important; }
+#mcSearchBar .mc-sb-text { flex: 1.4 1 160px !important; }
+#mcSearchBar .mc-sb-date { flex: 0 1 auto !important; }
+
+#mcSearchBar .mc-sb-label {
+  color: var(--mt-text-secondary) !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  font-size: calc(11.5px * var(--mt-font-scale, 1)) !important;
+}
+
+#mcSearchBar .mc-sb-box {
+  position: relative !important;
+  display: flex !important;
+  align-items: center !important;
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+}
+
+#mcSearchBar .mc-sb-input {
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 24px 0 8px !important;
+  margin: 0 !important;
+  border-radius: 6px !important;
+  border: 1px solid var(--mt-pane-line) !important;
+  background: var(--mt-control) !important;
+  color: var(--mt-text) !important;
+  font: inherit !important;
+  box-sizing: border-box !important;
+  box-shadow: none !important;
+}
+
+#mcSearchBar .mc-sb-input:focus {
+  outline: 2px solid color-mix(in srgb, AccentColor 45%, transparent) !important;
+  outline-offset: -1px !important;
+  border-color: AccentColor !important;
+  background: var(--mt-window) !important;
+}
+
+#mcSearchBar .mc-sb-field.mc-sb-picked .mc-sb-input {
+  border-color: color-mix(in srgb, AccentColor 55%, transparent) !important;
+}
+
+/* Deutliches × zum sofortigen Leeren jedes Felds */
+#mcSearchBar .mc-sb-x {
+  appearance: none !important;
+  position: absolute !important;
+  inset-inline-end: 5px !important;
+  width: 16px !important;
+  min-width: 16px !important;
+  max-width: 16px !important;
+  height: 16px !important;
+  min-height: 16px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 50% !important;
+  background: rgba(0, 0, 0, 0.28) !important;
+  color: #FFFFFF !important;
+  box-shadow: none !important;
+  font: 700 11px/1 system-ui, sans-serif !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: default !important;
+}
+
+#mcSearchBar .mc-sb-x[hidden] { display: none !important; }
+#mcSearchBar .mc-sb-x:hover { background: rgba(0, 0, 0, 0.48) !important; }
+
+@media (prefers-color-scheme: dark) {
+  #mcSearchBar .mc-sb-x {
+    background: rgba(255, 255, 255, 0.30) !important;
+    color: #1E1E1E !important;
+  }
+  #mcSearchBar .mc-sb-x:hover {
+    background: rgba(255, 255, 255, 0.50) !important;
+  }
+}
+
+#mcSearchBar .mc-sb-date-box {
+  flex: 0 0 auto !important;
+  width: 132px !important;
+}
+
+#mcSearchBar .mc-sb-date-input {
+  padding: 0 42px 0 7px !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
+#mcSearchBar .mc-sb-date-box .mc-sb-x {
+  inset-inline-end: 23px !important;
+}
+
+#mcSearchBar .mc-sb-cal-btn {
+  appearance: none !important;
+  position: absolute !important;
+  inset-inline-end: 3px !important;
+  width: 18px !important;
+  min-width: 18px !important;
+  max-width: 18px !important;
+  height: 18px !important;
+  min-height: 18px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 4px !important;
+  background: transparent !important;
+  color: var(--mt-text-secondary) !important;
+  box-shadow: none !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  font-size: 12px !important;
+  line-height: 1 !important;
+  cursor: default !important;
+}
+
+#mcSearchBar .mc-sb-cal-btn:hover {
+  background: var(--mt-control-hover) !important;
+  color: var(--mt-text) !important;
+}
+
+#mcSearchBar .mc-sb-date-sep {
+  color: var(--mt-text-secondary) !important;
+  flex-shrink: 0 !important;
+}
+
+#mcSearchBar .mc-sb-actions {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  margin-inline-start: auto !important;
+  flex-shrink: 0 !important;
+}
+
+#mcSearchBar .mc-sb-btn {
+  appearance: none !important;
+  min-width: 0 !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 12px !important;
+  margin: 0 !important;
+  border-radius: 999px !important;
+  border: 1px solid transparent !important;
+  box-shadow: none !important;
+  font: 500 calc(12px * var(--mt-font-scale, 1)) -apple-system, BlinkMacSystemFont, system-ui, sans-serif !important;
+  cursor: default !important;
+  white-space: nowrap !important;
+}
+
+#mcSearchBar .mc-sb-btn[hidden] { display: none !important; }
+
+#mcSearchBar .mc-sb-btn-primary {
+  background: AccentColor !important;
+  color: AccentColorText !important;
+}
+
+#mcSearchBar .mc-sb-btn-primary:hover { filter: brightness(1.06) !important; }
+
+#mcSearchBar .mc-sb-btn-clear {
+  background: var(--mt-control) !important;
+  color: var(--mt-text) !important;
+}
+
+#mcSearchBar .mc-sb-btn-clear:hover {
+  background: var(--mt-control-hover) !important;
+}
+
+#mcSearchBar .mc-sb-pop {
+  position: absolute !important;
+  top: calc(100% + 4px) !important;
+  left: 0 !important;
+  right: 0 !important;
+  min-width: 220px !important;
+  max-height: 220px !important;
+  overflow-y: auto !important;
+  padding: 4px !important;
+  border-radius: 8px !important;
+  border: 1px solid var(--mt-pane-line) !important;
+  background: var(--mt-window) !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.20) !important;
+  z-index: 90 !important;
+}
+
+#mcSearchBar .mc-sb-pop[hidden],
+#mcSearchBar .mc-sb-cal[hidden] { display: none !important; }
+
+#mcSearchBar .mc-sb-pop-row {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 1px !important;
+  padding: 5px 8px !important;
+  border-radius: 6px !important;
+  cursor: default !important;
+}
+
+#mcSearchBar .mc-sb-pop-row:hover,
+#mcSearchBar .mc-sb-pop-row.mc-sb-active {
+  background: AccentColor !important;
+  color: AccentColorText !important;
+}
+
+#mcSearchBar .mc-sb-pop-name {
+  font-weight: 500 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+#mcSearchBar .mc-sb-pop-addr {
+  font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+  opacity: 0.72 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+/* Kompakter Kalender-Popover mit Jahres- und Monatsauswahl */
+#mcSearchBar .mc-sb-cal {
+  position: absolute !important;
+  top: calc(100% + 4px) !important;
+  inset-inline-end: 0 !important;
+  width: 236px !important;
+  padding: 8px !important;
+  border-radius: 10px !important;
+  border: 1px solid var(--mt-pane-line) !important;
+  background: var(--mt-window) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22) !important;
+  z-index: 95 !important;
+  box-sizing: border-box !important;
+  user-select: none !important;
+}
+
+#mcSearchBar .mc-sb-cal-hdr {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 3px !important;
+  margin-bottom: 6px !important;
+}
+
+#mcSearchBar .mc-sb-cal-nav {
+  appearance: none !important;
+  width: 22px !important;
+  min-width: 22px !important;
+  max-width: 22px !important;
+  height: 22px !important;
+  min-height: 22px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 6px !important;
+  background: transparent !important;
+  color: var(--mt-text) !important;
+  box-shadow: none !important;
+  cursor: default !important;
+  font-size: 13px !important;
+  line-height: 1 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+#mcSearchBar .mc-sb-cal-nav:hover {
+  background: var(--mt-control-hover) !important;
+}
+
+#mcSearchBar .mc-sb-cal-sel {
+  height: 22px !important;
+  min-height: 22px !important;
+  min-width: 0 !important;
+  padding: 0 4px !important;
+  margin: 0 !important;
+  border: 1px solid var(--mt-pane-line) !important;
+  border-radius: 6px !important;
+  background: var(--mt-control) !important;
+  color: var(--mt-text) !important;
+  font: 600 11.5px -apple-system, BlinkMacSystemFont, system-ui, sans-serif !important;
+}
+
+#mcSearchBar .mc-sb-cal-year { width: 64px !important; }
+#mcSearchBar .mc-sb-cal-month { width: 46px !important; }
+
+#mcSearchBar .mc-sb-cal-grid {
+  display: grid !important;
+  grid-template-columns: repeat(7, 1fr) !important;
+  gap: 2px !important;
+  text-align: center !important;
+}
+
+#mcSearchBar .mc-sb-cal-dow {
+  font-size: 10.5px !important;
+  color: var(--mt-text-secondary) !important;
+  padding: 2px 0 !important;
+}
+
+#mcSearchBar .mc-sb-cal-day {
+  appearance: none !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  height: 24px !important;
+  min-height: 24px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 6px !important;
+  background: transparent !important;
+  color: var(--mt-text) !important;
+  box-shadow: none !important;
+  font: 400 11.5px/24px -apple-system, BlinkMacSystemFont, system-ui, sans-serif !important;
+  cursor: default !important;
+}
+
+#mcSearchBar .mc-sb-cal-day:hover {
+  background: var(--mt-control-hover) !important;
+}
+
+#mcSearchBar .mc-sb-cal-day.mc-sb-out { opacity: 0.35 !important; }
+
+#mcSearchBar .mc-sb-cal-day.mc-sb-today {
+  box-shadow: inset 0 0 0 1px AccentColor !important;
+  font-weight: 600 !important;
+}
+
+#mcSearchBar .mc-sb-cal-day.mc-sb-sel {
+  background: AccentColor !important;
+  color: AccentColorText !important;
+  font-weight: 600 !important;
+}
+
+#mcSearchBar .mc-sb-cal-quick {
+  display: flex !important;
+  gap: 4px !important;
+  margin-top: 6px !important;
+  padding-top: 6px !important;
+  border-top: 1px solid var(--mt-pane-line) !important;
+}
+
+#mcSearchBar .mc-sb-cal-qbtn {
+  appearance: none !important;
+  flex: 1 1 0 !important;
+  min-width: 0 !important;
+  height: 22px !important;
+  min-height: 22px !important;
+  padding: 0 4px !important;
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 6px !important;
+  background: var(--mt-control) !important;
+  color: var(--mt-text) !important;
+  box-shadow: none !important;
+  font: 500 11px -apple-system, BlinkMacSystemFont, system-ui, sans-serif !important;
+  cursor: default !important;
+}
+
+#mcSearchBar .mc-sb-cal-qbtn:hover {
+  background: var(--mt-control-hover) !important;
 }
 
 /* Thunderbird gibt dem Suchfeld innen 5em Mindestbreite – sonst bliebe es

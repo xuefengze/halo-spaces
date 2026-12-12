@@ -670,16 +670,25 @@ class EnhancerSuchvorschlag {
     });
   }
 
-  // Mehrteilige Suchleiste über Mailliste + Mailinhalt in about:3pane:
-  // Absender, Empfänger (jeweils mit CardBook-/Adressbuch-Vorschlägen),
+  // Mehrteilige Suchleiste ganz oben im Hauptfenster (über der Toolbar-Zeile,
+  // nur im Mail-Bereich sichtbar): Absender, Empfänger (mit CardBook-Vorschlägen),
   // Betreff/Text und Datumsbereich – leere Felder filtern nicht
-  hookMailSearchBar(win) {
-    const doc = win?.document;
-    const body = doc?.body;
-    if (!body || doc.getElementById("mcSearchBar")) {
+  hookMailSearchBar(w) {
+    const doc = w?.document;
+    const toolbox = doc?.getElementById("navigation-toolbox");
+    if (!toolbox || doc.getElementById("mcSearchBar")) {
       return;
     }
-    const bar = doc.createElement("div");
+    const XHTML = "http://www.w3.org/1999/xhtml";
+    const el = (tag, cls) => {
+      const node = doc.createElementNS(XHTML, tag);
+      if (cls) {
+        node.className = cls;
+      }
+      return node;
+    };
+
+    const bar = el("div");
     bar.id = "mcSearchBar";
     bar.setAttribute("role", "search");
 
@@ -691,9 +700,8 @@ class EnhancerSuchvorschlag {
     };
 
     const mkClear = (input, onClear) => {
-      const btn = doc.createElement("button");
+      const btn = el("button", "mc-sb-x");
       btn.type = "button";
-      btn.className = "mc-sb-x";
       btn.textContent = "×";
       btn.tabIndex = -1;
       btn.hidden = true;
@@ -708,16 +716,12 @@ class EnhancerSuchvorschlag {
     };
 
     const mkField = (cls, labelText, placeholder, onClear) => {
-      const wrap = doc.createElement("div");
-      wrap.className = `mc-sb-field ${cls}`;
-      const lbl = doc.createElement("span");
-      lbl.className = "mc-sb-label";
+      const wrap = el("div", `mc-sb-field ${cls}`);
+      const lbl = el("span", "mc-sb-label");
       lbl.textContent = labelText;
-      const box = doc.createElement("div");
-      box.className = "mc-sb-box";
-      const input = doc.createElement("input");
+      const box = el("div", "mc-sb-box");
+      const input = el("input", "mc-sb-input");
       input.type = "text";
-      input.className = "mc-sb-input";
       if (placeholder) {
         input.placeholder = placeholder;
       }
@@ -744,25 +748,20 @@ class EnhancerSuchvorschlag {
     });
     const textF = mkField("mc-sb-text", tr("Subject / Body"), tr("Keywords…"), () => runSearch());
 
-    const dateWrap = doc.createElement("div");
-    dateWrap.className = "mc-sb-field mc-sb-date";
-    const dateLbl = doc.createElement("span");
-    dateLbl.className = "mc-sb-label";
+    const dateWrap = el("div", "mc-sb-field mc-sb-date");
+    const dateLbl = el("span", "mc-sb-label");
     dateLbl.textContent = tr("Date");
 
     const mkDateInput = title => {
-      const box = doc.createElement("div");
-      box.className = "mc-sb-box mc-sb-date-box";
-      const input = doc.createElement("input");
+      const box = el("div", "mc-sb-box mc-sb-date-box");
+      const input = el("input", "mc-sb-input mc-sb-date-input");
       input.type = "text";
-      input.className = "mc-sb-input mc-sb-date-input";
       input.placeholder = "YYYY-MM-DD";
       input.title = title;
       input.autocomplete = "off";
       const x = mkClear(input, () => runSearch());
-      const calBtn = doc.createElement("button");
+      const calBtn = el("button", "mc-sb-cal-btn");
       calBtn.type = "button";
-      calBtn.className = "mc-sb-cal-btn";
       calBtn.textContent = "▾";
       calBtn.title = title;
       calBtn.tabIndex = -1;
@@ -771,33 +770,26 @@ class EnhancerSuchvorschlag {
     };
 
     const dFrom = mkDateInput(tr("From date"));
-    const dateSep = doc.createElement("span");
-    dateSep.className = "mc-sb-date-sep";
+    const dateSep = el("span", "mc-sb-date-sep");
     dateSep.textContent = "–";
     const dTo = mkDateInput(tr("To date"));
 
-    // Eigener Kalender-Popover (natives <input type="date"> öffnet im
-    // Chrome-Dokument about:3pane keinen Kalender)
-    const calPop = doc.createElement("div");
-    calPop.className = "mc-sb-cal";
+    const calPop = el("div", "mc-sb-cal");
     calPop.hidden = true;
     dateWrap.append(dateLbl, dFrom.box, dateSep, dTo.box, calPop);
 
-    const actions = doc.createElement("div");
-    actions.className = "mc-sb-actions";
-    const searchBtn = doc.createElement("button");
+    const actions = el("div", "mc-sb-actions");
+    const searchBtn = el("button", "mc-sb-btn mc-sb-btn-primary");
     searchBtn.type = "button";
-    searchBtn.className = "mc-sb-btn mc-sb-btn-primary";
     searchBtn.textContent = tr("Search");
-    const clearBtn = doc.createElement("button");
+    const clearBtn = el("button", "mc-sb-btn mc-sb-btn-clear");
     clearBtn.type = "button";
-    clearBtn.className = "mc-sb-btn mc-sb-btn-clear";
     clearBtn.textContent = tr("Clear Search");
     clearBtn.hidden = true;
     actions.append(searchBtn, clearBtn);
 
     bar.append(fromF.wrap, toF.wrap, textF.wrap, dateWrap, actions);
-    body.prepend(bar);
+    toolbox.prepend(bar);
 
     const fmtISO = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     const parseISO = s => {
@@ -830,13 +822,9 @@ class EnhancerSuchvorschlag {
       state.dateTo = dTo.input.value.trim();
       syncClear();
       const filters = searchBarFilters(state);
-      const top = win.browsingContext?.topChromeWindow;
-      if (!top) {
-        return;
-      }
       this.mailSearchFilters = filters;
-      this.renderSearchCaps(top);
-      this.mailSearch(top, "");
+      this.renderSearchCaps(w);
+      this.mailSearch(w, "");
     };
 
     const clearAll = () => {
@@ -855,63 +843,92 @@ class EnhancerSuchvorschlag {
       runSearch();
     };
 
-    // Kalender-Popover steuern
+    // Kalender-Popover mit schneller Jahres- und Monatswahl
     let calTarget = null;
     let calYear = 0;
     let calMonth = 0;
     const renderCal = () => {
       calPop.replaceChildren();
-      const hdr = doc.createElement("div");
-      hdr.className = "mc-sb-cal-hdr";
-      const prev = doc.createElement("button");
-      prev.type = "button";
-      prev.className = "mc-sb-cal-nav";
-      prev.textContent = "‹";
-      prev.addEventListener("click", e => {
-        e.stopPropagation();
+      const hdr = el("div", "mc-sb-cal-hdr");
+      const mkNav = (label, onClick) => {
+        const b = el("button", "mc-sb-cal-nav");
+        b.type = "button";
+        b.textContent = label;
+        b.addEventListener("click", e => {
+          e.stopPropagation();
+          onClick();
+          renderCal();
+        });
+        return b;
+      };
+      const prevY = mkNav("«", () => { calYear--; });
+      const prevM = mkNav("‹", () => {
         if (--calMonth < 0) {
           calMonth = 11;
           calYear--;
         }
+      });
+
+      const yearSel = el("select", "mc-sb-cal-sel mc-sb-cal-year");
+      const curYear = new Date().getFullYear();
+      const minY = Math.min(curYear - 15, calYear - 2);
+      const maxY = Math.max(curYear + 1, calYear + 1);
+      for (let y = maxY; y >= minY; y--) {
+        const opt = el("option");
+        opt.value = String(y);
+        opt.textContent = String(y);
+        if (y == calYear) {
+          opt.selected = true;
+        }
+        yearSel.appendChild(opt);
+      }
+      yearSel.addEventListener("change", e => {
+        e.stopPropagation();
+        calYear = +yearSel.value;
         renderCal();
       });
-      const title = doc.createElement("span");
-      title.className = "mc-sb-cal-title";
-      title.textContent = `${calYear}-${String(calMonth + 1).padStart(2, "0")}`;
-      const next = doc.createElement("button");
-      next.type = "button";
-      next.className = "mc-sb-cal-nav";
-      next.textContent = "›";
-      next.addEventListener("click", e => {
+
+      const monthSel = el("select", "mc-sb-cal-sel mc-sb-cal-month");
+      for (let m = 0; m < 12; m++) {
+        const opt = el("option");
+        opt.value = String(m);
+        opt.textContent = String(m + 1).padStart(2, "0");
+        if (m == calMonth) {
+          opt.selected = true;
+        }
+        monthSel.appendChild(opt);
+      }
+      monthSel.addEventListener("change", e => {
         e.stopPropagation();
+        calMonth = +monthSel.value;
+        renderCal();
+      });
+
+      const nextM = mkNav("›", () => {
         if (++calMonth > 11) {
           calMonth = 0;
           calYear++;
         }
-        renderCal();
       });
-      hdr.append(prev, title, next);
+      const nextY = mkNav("»", () => { calYear++; });
+      hdr.append(prevY, prevM, yearSel, monthSel, nextM, nextY);
 
-      const grid = doc.createElement("div");
-      grid.className = "mc-sb-cal-grid";
-      const dows = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
-      for (const dw of dows) {
-        const el = doc.createElement("span");
-        el.className = "mc-sb-cal-dow";
-        el.textContent = dw;
-        grid.appendChild(el);
+      const grid = el("div", "mc-sb-cal-grid");
+      for (const dw of ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]) {
+        const cell = el("span", "mc-sb-cal-dow");
+        cell.textContent = dw;
+        grid.appendChild(cell);
       }
       const first = new Date(calYear, calMonth, 1);
-      const offset = (first.getDay() + 6) % 7; // Montag = 0
+      const offset = (first.getDay() + 6) % 7;
       const start = new Date(calYear, calMonth, 1 - offset);
       const todayISO = fmtISO(new Date());
       const selISO = calTarget?.input.value.trim() || "";
       for (let i = 0; i < 42; i++) {
         const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
         const iso = fmtISO(d);
-        const btn = doc.createElement("button");
+        const btn = el("button", "mc-sb-cal-day");
         btn.type = "button";
-        btn.className = "mc-sb-cal-day";
         if (d.getMonth() != calMonth) {
           btn.classList.add("mc-sb-out");
         }
@@ -933,12 +950,10 @@ class EnhancerSuchvorschlag {
         grid.appendChild(btn);
       }
 
-      const quick = doc.createElement("div");
-      quick.className = "mc-sb-cal-quick";
+      const quick = el("div", "mc-sb-cal-quick");
       const addQuick = (label, days) => {
-        const b = doc.createElement("button");
+        const b = el("button", "mc-sb-cal-qbtn");
         b.type = "button";
-        b.className = "mc-sb-cal-qbtn";
         b.textContent = label;
         b.addEventListener("click", e => {
           e.stopPropagation();
@@ -1002,8 +1017,7 @@ class EnhancerSuchvorschlag {
 
     // Kontakt-Vorschläge (CardBook oder Thunderbird-Adressbuch) für Absender / Empfänger
     const wirePerson = (field, addrKey, wrap, input) => {
-      const pop = doc.createElement("div");
-      pop.className = "mc-sb-pop";
+      const pop = el("div", "mc-sb-pop");
       pop.hidden = true;
       wrap.appendChild(pop);
       let rows = [];
@@ -1021,7 +1035,7 @@ class EnhancerSuchvorschlag {
 
       const mark = n => {
         idx = n;
-        Array.from(pop.children).forEach((el, i) => el.classList.toggle("mc-sb-active", i == idx));
+        Array.from(pop.children).forEach((node, i) => node.classList.toggle("mc-sb-active", i == idx));
       };
 
       const pick = row => {
@@ -1045,13 +1059,10 @@ class EnhancerSuchvorschlag {
           return;
         }
         for (const row of rows) {
-          const item = doc.createElement("div");
-          item.className = "mc-sb-pop-row";
-          const n = doc.createElement("span");
-          n.className = "mc-sb-pop-name";
+          const item = el("div", "mc-sb-pop-row");
+          const n = el("span", "mc-sb-pop-name");
           n.textContent = row.name || row.address;
-          const a = doc.createElement("span");
-          a.className = "mc-sb-pop-addr";
+          const a = el("span", "mc-sb-pop-addr");
           a.textContent = row.address;
           item.append(n, a);
           item.addEventListener("mousedown", e => {
@@ -1146,7 +1157,7 @@ class EnhancerSuchvorschlag {
 
       input.addEventListener("input", onInput);
       input.addEventListener("keydown", onKeyDown);
-      input.addEventListener("blur", () => win.setTimeout(close, 150));
+      input.addEventListener("blur", () => w.setTimeout(close, 150));
       return () => clearTimeout(timer);
     };
 
@@ -1168,7 +1179,7 @@ class EnhancerSuchvorschlag {
     searchBtn.addEventListener("click", runSearch);
     clearBtn.addEventListener("click", clearAll);
 
-    this.addWinRestorer(win, () => {
+    this.restorers.push(() => {
       doc.removeEventListener("mousedown", onDocDown);
       stopFrom();
       stopTo();
