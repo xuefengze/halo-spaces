@@ -146,3 +146,44 @@ test("CardBookSpace: erkennt den CardBook-Bereich und nimmt ihn aus dem fünften
   CardBookBridge.setActive(true);
   assert.equal(FifthSpace.addonChoice(win)?.name, "other-space");
 });
+
+test("CardBookBridge.searchContacts: normalisiert CardBook-Kontakte und filtert Listen", async () => {
+  const { CardBookBridge } = lade();
+  CardBookBridge.requestHandlers.add(req => {
+    if (req.message.query == "simpleMailRedirection.contacts") {
+      CardBookBridge.resolveExternal(req.id, [
+        { isAList: true, fn: "Team", emails: ["team@example.org"] },
+        { isAList: false, cbid: "ab1::1", fn: "武文杨", email: [[["wu@huawei.com"], ["WORK"]], [["wu2@example.com"], ["HOME"]]] },
+      ], "");
+    }
+  });
+  CardBookBridge.setActive(true);
+  const res = await CardBookBridge.searchContacts("武");
+  assert.deepEqual(plain(res), [
+    { name: "武文杨", address: "wu@huawei.com", addresses: ["wu@huawei.com", "wu2@example.com"], card: "ab1::1" },
+  ]);
+});
+
+test("searchBarFilters + searchFilterSpecs: leere Felder entfallen, Wörter & Datum & CardBook-Adressen werden kombiniert", () => {
+  const { searchBarFilters, searchFilterSpecs } = lade();
+  assert.deepEqual(plain(searchBarFilters({})), []);
+
+  const filters = searchBarFilters({
+    from: "武文杨",
+    fromAddresses: ["wu@huawei.com", "wu2@example.com"],
+    to: "",
+    text: "报价 2026",
+    dateFrom: "2026-12-01",
+    dateTo: "2026-12-11",
+  });
+  const specs = plain(searchFilterSpecs(filters));
+  assert.equal(specs.length, 5);
+  assert.deepEqual(specs[0], { attrib: "Sender", value: "wu@huawei.com", values: ["wu@huawei.com", "wu2@example.com"] });
+  assert.deepEqual(specs[1], { attribs: ["Subject", "Body"], value: "报价" });
+  assert.deepEqual(specs[2], { attribs: ["Subject", "Body"], value: "2026" });
+  assert.equal(specs[3].attrib, "Date");
+  assert.equal(specs[3].op, "IsAfter");
+  assert.equal(specs[4].attrib, "Date");
+  assert.equal(specs[4].op, "IsBefore");
+  assert.ok(specs[4].dateMs > specs[3].dateMs);
+});

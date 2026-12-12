@@ -61,7 +61,159 @@ class EnhancerMailkarten {
       (this.contactPhotos ? "" : `
 #threadTree tr[is="thread-card"] .card-container { grid-template-columns: 16px minmax(0, 1fr) !important; }
 #threadTree tr[is="thread-card"] .mc-avatar { display: none !important; }
-#threadTree { --mc-status-top: 7px; }`);
+#threadTree { --mc-status-top: 7px; }`) + `
+body.layout-vertical:has(> #mcSearchBar:not([hidden])) {
+  grid-template:
+    "folders folderPaneSplitter mcSearch mcSearch mcSearch" auto
+    "folders folderPaneSplitter threads messagePaneSplitter message" minmax(0, 1fr)
+    / minmax(auto, var(--folderPaneSplitter-width)) min-content minmax(auto, var(--messagePaneSplitter-width)) min-content minmax(auto, 1fr) !important;
+}
+body.layout-classic:has(> #mcSearchBar:not([hidden])) {
+  grid-template:
+    "folders folderPaneSplitter mcSearch" auto
+    "folders folderPaneSplitter threads" minmax(auto, var(--messagePaneSplitter-height))
+    "folders folderPaneSplitter messagePaneSplitter" min-content
+    "folders folderPaneSplitter message" minmax(0, 1fr)
+    / minmax(auto, var(--folderPaneSplitter-width)) min-content minmax(auto, 1fr) !important;
+}
+body.layout-wide:has(> #mcSearchBar:not([hidden])) {
+  grid-template:
+    "folders folderPaneSplitter mcSearch" auto
+    "folders folderPaneSplitter threads" minmax(auto, var(--messagePaneSplitter-height))
+    "messagePaneSplitter messagePaneSplitter messagePaneSplitter" min-content
+    "message message message" minmax(0, 1fr)
+    / minmax(auto, var(--folderPaneSplitter-width)) min-content minmax(auto, 1fr) !important;
+}
+#mcSearchBar {
+  grid-area: mcSearch;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 7px 12px;
+  background: var(--mt-window, Canvas);
+  border-bottom: 1px solid var(--mt-pane-line, color-mix(in srgb, currentColor 10%, transparent));
+  font: 400 calc(12px * var(--mt-font-scale, 1)) -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  color: var(--mt-text, CanvasText);
+  z-index: 20;
+  min-width: 0;
+  box-sizing: border-box;
+}
+#mcSearchBar .mc-sb-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+#mcSearchBar .mc-sb-person { flex: 1 1 150px; max-width: 240px; }
+#mcSearchBar .mc-sb-text { flex: 1.4 1 170px; }
+#mcSearchBar .mc-sb-date { flex: 0 1 auto; }
+#mcSearchBar .mc-sb-label {
+  color: var(--mt-text-secondary, GrayText);
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-size: calc(11.5px * var(--mt-font-scale, 1));
+}
+#mcSearchBar .mc-sb-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--mt-pane-line, color-mix(in srgb, currentColor 14%, transparent));
+  background: var(--mt-control, color-mix(in srgb, currentColor 5%, transparent));
+  color: var(--mt-text, CanvasText);
+  font: inherit;
+  box-sizing: border-box;
+}
+#mcSearchBar .mc-sb-input:focus {
+  outline: 2px solid color-mix(in srgb, AccentColor 45%, transparent);
+  outline-offset: -1px;
+  border-color: AccentColor;
+  background: var(--mt-window, Field);
+}
+#mcSearchBar .mc-sb-field.mc-sb-picked .mc-sb-input {
+  border-color: color-mix(in srgb, AccentColor 55%, transparent);
+}
+#mcSearchBar .mc-sb-date-input {
+  flex: 0 0 auto;
+  width: 118px;
+  padding: 0 5px;
+}
+#mcSearchBar .mc-sb-date-sep {
+  color: var(--mt-text-secondary, GrayText);
+  flex-shrink: 0;
+}
+#mcSearchBar .mc-sb-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+  flex-shrink: 0;
+}
+#mcSearchBar .mc-sb-btn {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font: 500 calc(12px * var(--mt-font-scale, 1)) inherit;
+  cursor: default;
+  white-space: nowrap;
+}
+#mcSearchBar .mc-sb-btn-primary {
+  background: AccentColor;
+  color: AccentColorText;
+}
+#mcSearchBar .mc-sb-btn-primary:hover { filter: brightness(1.06); }
+#mcSearchBar .mc-sb-btn-clear {
+  background: var(--mt-control, color-mix(in srgb, currentColor 7%, transparent));
+  color: var(--mt-text, CanvasText);
+}
+#mcSearchBar .mc-sb-btn-clear:hover {
+  background: var(--mt-control-hover, color-mix(in srgb, currentColor 13%, transparent));
+}
+#mcSearchBar .mc-sb-pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  min-width: 220px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--mt-pane-line, color-mix(in srgb, currentColor 14%, transparent));
+  background: var(--mt-window, Menu);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  z-index: 60;
+}
+#mcSearchBar .mc-sb-pop-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  cursor: default;
+}
+#mcSearchBar .mc-sb-pop-row:hover,
+#mcSearchBar .mc-sb-pop-row.mc-sb-active {
+  background: AccentColor;
+  color: AccentColorText;
+}
+#mcSearchBar .mc-sb-pop-name {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#mcSearchBar .mc-sb-pop-addr {
+  font-size: calc(11px * var(--mt-font-scale, 1));
+  opacity: 0.72;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}`;
   }
 
   // Kontaktfoto ein-/ausgeschaltet: Stil in allen Mailansichten sofort tauschen
@@ -493,9 +645,16 @@ class EnhancerMailkarten {
         add(A.Date, O.Is, v => (v.date = date.getTime() * 1000));
       }
     }
-    // eine Person mit mehreren Adressen: ODER-Gruppe ihrer Adressen
+    // eine Person mit mehreren Adressen: ODER-Gruppe ihrer Adressen;
+    // Betreff/Text: ODER-Gruppe über Subject und Body; Datum: IsAfter / IsBefore
     for (const spec of searchFilterSpecs(filters)) {
-      (spec.values || [spec.value]).forEach((value, i) => add(A[spec.attrib], O.Contains, v => (v.str = value), i == 0));
+      if (spec.dateMs != null) {
+        add(A.Date, O[spec.op], v => (v.date = spec.dateMs * 1000), true);
+      } else if (spec.attribs) {
+        spec.attribs.forEach((attrib, i) => add(A[attrib], O.Contains, v => (v.str = spec.value), i == 0));
+      } else {
+        (spec.values || [spec.value]).forEach((value, i) => add(A[spec.attrib], O.Contains, v => (v.str = value), i == 0));
+      }
     }
     searchGroupTerms(terms);
     return terms;
@@ -741,7 +900,7 @@ class EnhancerMailkarten {
       // alle Postfächer des Suchordners gemeinsam)
       // ohne freien Text oder mit „Message contains“ gibt es keine schnelle
       // erste Stufe nur über die Kopfzeilen
-      const body = seeded > 0 || !term || searchFilterSpecs(this.mailSearchFilters).some(s => s.attrib == "Body");
+      const body = seeded > 0 || !term || searchFilterSpecs(this.mailSearchFilters).some(s => s.attrib == "Body" || s.attribs?.includes("Body"));
       wrapper.searchTerms = this.searchTerms(wrapper.searchTermsSession, term, body);
       wrapper.onlineSearch = false;
       MailServices.accounts.saveVirtualFolders();

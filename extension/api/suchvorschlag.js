@@ -111,6 +111,17 @@ function searchRecentAdd(list, text, max = SEARCH_RECENT_MAX) {
 function searchFilterSpecs(filters) {
   const specs = [];
   for (const f of filters || []) {
+    if (f?.kind == "subjectOrBody") {
+      const value = (typeof f.value == "string" ? f.value : "").trim();
+      if (value) {
+        specs.push({ attribs: ["Subject", "Body"], value });
+      }
+      continue;
+    }
+    if ((f?.kind == "dateFrom" || f?.kind == "dateTo") && Number.isFinite(f.dateMs)) {
+      specs.push({ attrib: "Date", op: f.kind == "dateFrom" ? "IsAfter" : "IsBefore", dateMs: f.dateMs });
+      continue;
+    }
     const attrib = f?.kind == "person" ? (SEARCH_PERSON_FIELDS[f.field] || SEARCH_PERSON_FIELDS.from).attrib
       : SEARCH_FILTER_KINDS[f?.kind]?.attrib;
     const values = [];
@@ -125,6 +136,45 @@ function searchFilterSpecs(filters) {
     }
   }
   return specs;
+}
+
+// Bedingungen aus der mehrteiligen Suchleiste über Liste + Inhalt:
+// leere Felder werden weggelassen, Wörter in Betreff/Text einzeln mit UND
+function searchBarFilters({ from = "", fromAddresses = null, to = "", toAddresses = null, text = "", dateFrom = "", dateTo = "" } = {}) {
+  const out = [];
+  const pushPerson = (field, raw, addresses) => {
+    const addrs = Array.isArray(addresses) ? addresses.map(a => String(a || "").trim()).filter(Boolean) : [];
+    const val = String(raw || "").trim();
+    if (addrs.length) {
+      out.push({ kind: "person", field, value: addrs[0], addresses: addrs, name: val || addrs[0] });
+    } else if (val) {
+      out.push({ kind: "person", field, value: val, name: val });
+    }
+  };
+  pushPerson("from", from, fromAddresses);
+  pushPerson("to", to, toAddresses);
+  for (const word of String(text || "").trim().split(/\s+/).filter(Boolean)) {
+    out.push({ kind: "subjectOrBody", value: word });
+  }
+  const parseISO = s => {
+    const m = String(s || "").trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) {
+      return null;
+    }
+    const y = +m[1], mo = +m[2], d = +m[3];
+    const dt = new Date(y, mo - 1, d);
+    return dt.getFullYear() == y && dt.getMonth() == mo - 1 && dt.getDate() == d ? dt : null;
+  };
+  const dFrom = parseISO(dateFrom);
+  if (dFrom) {
+    out.push({ kind: "dateFrom", dateMs: dFrom.getTime() - 1000 });
+  }
+  const dTo = parseISO(dateTo);
+  if (dTo) {
+    const next = new Date(dTo.getFullYear(), dTo.getMonth(), dTo.getDate() + 1);
+    out.push({ kind: "dateTo", dateMs: next.getTime() });
+  }
+  return out;
 }
 
 // Klammern für die Suchbedingungen: Thunderbird wertet eine Liste ohne
@@ -183,9 +233,22 @@ class EnhancerSuchvorschlag {
     }
   }
 
-  // Personen aus Adressbüchern und gesammelten Adressen (dieselbe Suche wie
-  // die Empfänger-Vorschläge beim Verfassen); antwortet spätestens nach 400 ms
+  // Personen aus CardBook (wenn aktiv) oder Thunderbirds Adressbüchern;
+  // antwortet spätestens nach 400 ms (bzw. 1500 ms bei CardBook)
   searchPersons(text) {
+    if (typeof CardBookBridge != "undefined" && CardBookBridge.active) {
+      return CardBookBridge.searchContacts(text, 8).then(list => {
+        const out = [];
+        for (const c of list || []) {
+          for (const address of c.addresses?.length ? c.addresses : [c.address]) {
+            if (address?.includes("@")) {
+              out.push({ name: c.name || "", address, card: c.card || "" });
+            }
+          }
+        }
+        return out;
+      }).catch(() => []);
+    }
     return new Promise(resolve => {
       const found = [];
       let done = false;
@@ -604,6 +667,296 @@ class EnhancerSuchvorschlag {
       bar.removeEventListener("blur", onBlur);
       panel.remove();
       delete w.__mcSearchSuggest;
+    });
+  }
+
+  // Mehrteilige Suchleiste über Mailliste + Mailinhalt in about:3pane:
+  // Absender, Empfänger (jeweils mit CardBook-/Adressbuch-Vorschlägen),
+  // Betreff/Text und Datumsbereich – leere Felder filtern nicht
+  hookMailSearchBar(win) {
+    const doc = win?.document;
+    const body = doc?.body;
+    if (!body || doc.getElementById("mcSearchBar")) {
+      return;
+    }
+    const bar = doc.createElement("div");
+    bar.id = "mcSearchBar";
+    bar.setAttribute("role", "search");
+
+    const state = {
+      from: "", fromAddresses: null,
+      to: "", toAddresses: null,
+      text: "",
+      dateFrom: "", dateTo: "",
+    };
+
+    const mkField = (cls, labelText, inputType, placeholder) => {
+      const wrap = doc.createElement("div");
+      wrap.className = `mc-sb-field ${cls}`;
+      const lbl = doc.createElement("span");
+      lbl.className = "mc-sb-label";
+      lbl.textContent = labelText;
+      const input = doc.createElement("input");
+      input.type = inputType;
+      input.className = "mc-sb-input";
+      if (placeholder) {
+        input.placeholder = placeholder;
+      }
+      input.autocomplete = "off";
+      wrap.append(lbl, input);
+      return { wrap, input };
+    };
+
+    const fromF = mkField("mc-sb-person", tr("From"), "text", tr("Sender or contact…"));
+    const toF = mkField("mc-sb-person", tr("To"), "text", tr("Recipient or contact…"));
+    const textF = mkField("mc-sb-text", tr("Subject / Body"), "text", tr("Keywords…"));
+
+    const dateWrap = doc.createElement("div");
+    dateWrap.className = "mc-sb-field mc-sb-date";
+    const dateLbl = doc.createElement("span");
+    dateLbl.className = "mc-sb-label";
+    dateLbl.textContent = tr("Date");
+    const dateFrom = doc.createElement("input");
+    dateFrom.type = "date";
+    dateFrom.className = "mc-sb-input mc-sb-date-input";
+    dateFrom.title = tr("From date");
+    const dateSep = doc.createElement("span");
+    dateSep.className = "mc-sb-date-sep";
+    dateSep.textContent = "–";
+    const dateTo = doc.createElement("input");
+    dateTo.type = "date";
+    dateTo.className = "mc-sb-input mc-sb-date-input";
+    dateTo.title = tr("To date");
+    dateWrap.append(dateLbl, dateFrom, dateSep, dateTo);
+
+    const actions = doc.createElement("div");
+    actions.className = "mc-sb-actions";
+    const searchBtn = doc.createElement("button");
+    searchBtn.type = "button";
+    searchBtn.className = "mc-sb-btn mc-sb-btn-primary";
+    searchBtn.textContent = tr("Search");
+    const clearBtn = doc.createElement("button");
+    clearBtn.type = "button";
+    clearBtn.className = "mc-sb-btn mc-sb-btn-clear";
+    clearBtn.textContent = tr("Clear Search");
+    clearBtn.hidden = true;
+    actions.append(searchBtn, clearBtn);
+
+    bar.append(fromF.wrap, toF.wrap, textF.wrap, dateWrap, actions);
+    body.prepend(bar);
+
+    const hasAny = () => Boolean(
+      fromF.input.value.trim() || toF.input.value.trim() || textF.input.value.trim() || dateFrom.value || dateTo.value
+    );
+    const syncClear = () => {
+      clearBtn.hidden = !hasAny();
+    };
+
+    const runSearch = () => {
+      state.from = fromF.input.value;
+      state.to = toF.input.value;
+      state.text = textF.input.value;
+      state.dateFrom = dateFrom.value;
+      state.dateTo = dateTo.value;
+      syncClear();
+      const filters = searchBarFilters(state);
+      const top = win.browsingContext?.topChromeWindow;
+      if (!top) {
+        return;
+      }
+      this.mailSearchFilters = filters;
+      this.renderSearchCaps(top);
+      this.mailSearch(top, "");
+    };
+
+    const clearAll = () => {
+      fromF.input.value = "";
+      toF.input.value = "";
+      textF.input.value = "";
+      dateFrom.value = "";
+      dateTo.value = "";
+      state.fromAddresses = null;
+      state.toAddresses = null;
+      fromF.wrap.classList.remove("mc-sb-picked");
+      toF.wrap.classList.remove("mc-sb-picked");
+      runSearch();
+    };
+
+    // Kontakt-Vorschläge (CardBook oder Thunderbird-Adressbuch) für Absender / Empfänger
+    const wirePerson = (field, addrKey, wrap, input) => {
+      const pop = doc.createElement("div");
+      pop.className = "mc-sb-pop";
+      pop.hidden = true;
+      wrap.appendChild(pop);
+      let rows = [];
+      let idx = -1;
+      let timer = null;
+      let reqId = 0;
+
+      const close = () => {
+        clearTimeout(timer);
+        pop.hidden = true;
+        pop.replaceChildren();
+        rows = [];
+        idx = -1;
+      };
+
+      const mark = n => {
+        idx = n;
+        Array.from(pop.children).forEach((el, i) => el.classList.toggle("mc-sb-active", i == idx));
+      };
+
+      const pick = row => {
+        if (!row) {
+          return;
+        }
+        input.value = row.name || row.address;
+        state[addrKey] = row.addresses?.length ? row.addresses : [row.address];
+        wrap.classList.add("mc-sb-picked");
+        input.title = state[addrKey].join(", ");
+        close();
+        runSearch();
+      };
+
+      const render = list => {
+        pop.replaceChildren();
+        rows = list;
+        idx = -1;
+        if (!rows.length) {
+          pop.hidden = true;
+          return;
+        }
+        for (const row of rows) {
+          const item = doc.createElement("div");
+          item.className = "mc-sb-pop-row";
+          const n = doc.createElement("span");
+          n.className = "mc-sb-pop-name";
+          n.textContent = row.name || row.address;
+          const a = doc.createElement("span");
+          a.className = "mc-sb-pop-addr";
+          a.textContent = row.address;
+          item.append(n, a);
+          item.addEventListener("mousedown", e => {
+            e.preventDefault();
+            pick(row);
+          });
+          pop.appendChild(item);
+        }
+        pop.hidden = false;
+      };
+
+      const onInput = () => {
+        state[addrKey] = null;
+        wrap.classList.remove("mc-sb-picked");
+        input.title = "";
+        syncClear();
+        clearTimeout(timer);
+        const q = input.value.trim();
+        if (!q) {
+          close();
+          return;
+        }
+        const id = ++reqId;
+        timer = setTimeout(async () => {
+          const found = await this.searchPersons(q);
+          if (id != reqId || doc.activeElement != input) {
+            return;
+          }
+          // nach Kontakt gruppieren (mehrere Adressen desselben Kontakts in eine Zeile)
+          const grouped = [];
+          const byCard = new Map();
+          const seenAddr = new Set();
+          for (const p of found || []) {
+            const addr = (p?.address || "").trim();
+            const key = addr.toLowerCase();
+            if (!addr.includes("@") || seenAddr.has(key)) {
+              continue;
+            }
+            seenAddr.add(key);
+            const cid = p.card || "";
+            const existing = cid && byCard.get(cid);
+            if (existing) {
+              existing.addresses.push(addr);
+              continue;
+            }
+            if (grouped.length >= 6) {
+              continue;
+            }
+            const entry = { name: (p.name || "").trim() || addr, address: addr, addresses: [addr] };
+            grouped.push(entry);
+            if (cid) {
+              byCard.set(cid, entry);
+            }
+          }
+          render(grouped);
+        }, 150);
+      };
+
+      const onKeyDown = e => {
+        if (!pop.hidden && rows.length) {
+          if (e.key == "ArrowDown") {
+            e.preventDefault();
+            mark((idx + 1) % rows.length);
+            return;
+          }
+          if (e.key == "ArrowUp") {
+            e.preventDefault();
+            mark(idx <= 0 ? rows.length - 1 : idx - 1);
+            return;
+          }
+          if (e.key == "Enter" && idx >= 0) {
+            e.preventDefault();
+            pick(rows[idx]);
+            return;
+          }
+          if (e.key == "Escape") {
+            e.preventDefault();
+            close();
+            return;
+          }
+        }
+        if (e.key == "Enter") {
+          e.preventDefault();
+          close();
+          runSearch();
+        } else if (e.key == "Escape") {
+          e.preventDefault();
+          if (hasAny()) {
+            clearAll();
+          }
+        }
+      };
+
+      input.addEventListener("input", onInput);
+      input.addEventListener("keydown", onKeyDown);
+      input.addEventListener("blur", () => win.setTimeout(close, 150));
+      return () => clearTimeout(timer);
+    };
+
+    const stopFrom = wirePerson("from", "fromAddresses", fromF.wrap, fromF.input);
+    const stopTo = wirePerson("to", "toAddresses", toF.wrap, toF.input);
+
+    const onTextInput = () => syncClear();
+    const onTextKey = e => {
+      if (e.key == "Enter") {
+        e.preventDefault();
+        runSearch();
+      } else if (e.key == "Escape" && hasAny()) {
+        e.preventDefault();
+        clearAll();
+      }
+    };
+    textF.input.addEventListener("input", onTextInput);
+    textF.input.addEventListener("keydown", onTextKey);
+    dateFrom.addEventListener("change", runSearch);
+    dateTo.addEventListener("change", runSearch);
+    searchBtn.addEventListener("click", runSearch);
+    clearBtn.addEventListener("click", clearAll);
+
+    this.addWinRestorer(win, () => {
+      stopFrom();
+      stopTo();
+      bar.remove();
     });
   }
 }

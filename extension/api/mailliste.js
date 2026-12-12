@@ -1215,6 +1215,7 @@ class EnhancerMailliste {
     style.id = STYLE_ID;
     style.textContent = this.cardStyle();
     doc.head.appendChild(style);
+    this.hookMailSearchBar(win);
 
     const enhancer = this;
     let decorateErrors = 0;
