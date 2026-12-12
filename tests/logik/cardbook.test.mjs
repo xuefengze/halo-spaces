@@ -131,3 +131,18 @@ test("AvatarResolver.fromAddressBook: nutzt CardBook wenn aktiv und Thunderbirds
   assert.equal(await resolver.fromAddressBook("tb@example.org"), null);
   assert.equal(vm.runInContext("globalThis.__tbLookups", context), 1);
 });
+
+test("CardBookSpace: erkennt den CardBook-Bereich und nimmt ihn aus dem fünften Bereich heraus", () => {
+  const { CardBookBridge, CardBookSpace, FifthSpace } = lade();
+  const cbSpace = { isExtensionSpace: true, name: "cardbook_vigneau_philippe-spacesToolbar-1", button: { title: "CardBook" }, extension: { id: "cardbook@vigneau.philippe" } };
+  const otherSpace = { isExtensionSpace: true, name: "other-space", button: { title: "Other" }, extension: { id: "other@example.org" } };
+  const win = { gSpacesToolbar: { spaces: [cbSpace, otherSpace] } };
+
+  assert.equal(CardBookSpace.isCardBookSpace(cbSpace), true);
+  assert.equal(CardBookSpace.isCardBookSpace(otherSpace), false);
+  assert.equal(CardBookSpace.findSpace(win), cbSpace);
+
+  // Aktiv: FifthSpace wählt nicht CardBook (das schon auf dem Adressbuch-Platz sitzt)
+  CardBookBridge.setActive(true);
+  assert.equal(FifthSpace.addonChoice(win)?.name, "other-space");
+});

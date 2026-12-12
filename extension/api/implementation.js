@@ -16561,6 +16561,7 @@ class CardEnhancer {
       hookMarkTags();
       UpdateNote.hook(w, this.restorers);
       FifthSpace.attach(w, this.restorers);
+      CardBookSpace.attach(w, this.restorers);
       hookLooseTabs(w, this.restorers);
       hookTodayToggle();
       hookSplitterReset(w.document);
