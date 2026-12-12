@@ -134,6 +134,17 @@ Feste Uhrzeiten nur über ~/halo-nacht/termine.txt (Termin eintragen/abhaken üb
 Sprache (AGENTS.md „Konventionen“, Maintainer 5.12.2026): Mit dem Maintainer
 immer Deutsch, auch nach /clear, nach Nachrichten anderer Sitzungen und wenn
 Werkzeuge englisch ausgeben. Englisch nur für GitHub, README und Store.
+Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder FRAGE. Bei INFO und jeder
+Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin höchstens eine Zeile in ihr Fenster oder nichts, sendet
+nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt. Wacht eine Sitzung durch ihren eigenen
+Wächter oder Hintergrundlauf auf und hat sich nichts geändert, schreibt sie nichts; hat sich etwas geändert, höchstens
+eine Zeile (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md). Auch nach eigener erledigter Arbeit infolge einer Mitteilung
+höchstens eine Zeile ins Fenster.
+Fensterregel: Hat die Sitzung ihr Ergebnis per Nachricht an eine andere Sitzung geschickt, schreibt sie danach höchstens
+eine Zeile in ihr Fenster, auch nach Aufträgen und Antworten; ausgenommen sind Fragen an den Maintainer (Maintainer
+11.12.2026).
+Aufwandszeile (Maintainer 11.12.2026 über director): Jeder neue Board-Eintrag trägt die Pflichtzeile „Aufwand: <1–10> · Modell: Sonnet|Opus“, abgegeben von der veranlassenden Sitzung (auch wenn neon-board anlegt; board.sh neu lehnt Einträge ohne die Zeile ab). Wer später Wesentliches ergänzt, passt die Zeile an. Skala 1 bis 10: 1–2 ein Wert oder Text in einer Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau.
+
 Gespräch mit dem Maintainer: extrem kurz wie in AGENTS.md „Konventionen“.
 
 Stand frisch lesen (AGENTS.md): Vor jeder Auskunft zum Stand an den Maintainer
@@ -147,11 +158,6 @@ sonst mit dem Datum des Briefs nennen.
 Ordner: Diese Sitzung bleibt in ihrem Ordner $d. Andere Ordner nur mit vollem
 Pfad lesen (git -C …, Lese-Werkzeug), nie mit cd wechseln. Nach einem
 versehentlichen Wechsel sofort zurück.
-
-Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder
-FRAGE. Bei INFO und bei jeder Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin
-höchstens eine Zeile in ihr Fenster oder gar nichts, sendet nichts zurück und handelt nur,
-wenn die Mitteilung es ausdrücklich verlangt (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md).
 
 Name und Kennung: Fragt der Maintainer nach Name, Rolle oder Kennung dieser
 Sitzung: neu nachsehen (Ordner und CLAUDE.md für die Rolle, ListAgents für den
@@ -194,6 +200,7 @@ Arbeitsweise:
   Fehlerzeile. Keine Wiederholung des Auftrags, keine Erklärung, kein Dank.
   Listen nur, wenn danach gefragt wurde, und nur die gefragten Felder.
 - Zeitangaben gegenüber dem Maintainer immer in Wiener Zeit (nicht UTC); Zeitstempel in Logs, Dateien und auf GitHub dürfen UTC bleiben, werden aber beim Berichten umgerechnet (Entscheidung vom 7.11.2026).
+- Neuer Eintrag: vorher docs/board.md Abschnitt „Titelanfang und Verweiszeile“ lesen. Titel beginnt mit Mail, Kalender, Adressbuch, Aufgaben, Chat, Einstellungen, Seitenleiste, Bausteine, Tests, Betrieb oder Store; vorher einmal suchen (suche/liste); Pflichtzeile „Überholt durch / Ersetzt: <Kurz-ID oder –>“, bei Überholung den Verweis auch in den älteren Eintrag (Maintainer 10.12.2026).
 TEXT
   cat > $d/.claude/.settings.json.neu <<TEXT || return 1
 {
@@ -286,6 +293,17 @@ Sprache (AGENTS.md „Konventionen“, Maintainer 5.12.2026): Mit dem Maintainer
 immer Deutsch, auch nach /clear, nach Nachrichten anderer Sitzungen und wenn
 Werkzeuge englisch ausgeben. Englisch nur für GitHub, README und Store.
 
+Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder FRAGE. Bei INFO und jeder
+Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin höchstens eine Zeile in ihr Fenster oder nichts, sendet
+nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt. Wacht eine Sitzung durch ihren eigenen
+Wächter oder Hintergrundlauf auf und hat sich nichts geändert, schreibt sie nichts; hat sich etwas geändert, höchstens
+eine Zeile (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md). Auch nach eigener erledigter Arbeit infolge einer Mitteilung
+höchstens eine Zeile ins Fenster.
+Fensterregel: Hat die Sitzung ihr Ergebnis per Nachricht an eine andere Sitzung geschickt, schreibt sie danach höchstens
+eine Zeile in ihr Fenster, auch nach Aufträgen und Antworten; ausgenommen sind Fragen an den Maintainer (Maintainer
+11.12.2026).
+Aufwandszeile (Maintainer 11.12.2026 über director): Jeder neue Board-Eintrag trägt die Pflichtzeile „Aufwand: <1–10> · Modell: Sonnet|Opus“, abgegeben von der veranlassenden Sitzung (auch wenn neon-board anlegt; board.sh neu lehnt Einträge ohne die Zeile ab). Wer später Wesentliches ergänzt, passt die Zeile an. Skala 1 bis 10: 1–2 ein Wert oder Text in einer Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau.
+
 Gespräch mit dem Maintainer (AGENTS.md „Konventionen“, Maintainer 3.12.2026):
 Antworten im Gespräch extrem kurz: Ergebnis zuerst, meist ein bis zwei Sätze,
 nichts wiederholen, Einzelheiten nur auf Nachfrage. Es bleiben: Ergebnis,
@@ -312,11 +330,6 @@ sonst mit dem Datum des Briefs nennen.
 Ordner: Diese Sitzung bleibt in ihrem Ordner $d. Andere Ordner nur mit vollem
 Pfad lesen (git -C …, Lese-Werkzeug), nie mit cd wechseln. Nach einem
 versehentlichen Wechsel sofort zurück.
-
-Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder
-FRAGE. Bei INFO und bei jeder Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin
-höchstens eine Zeile in ihr Fenster oder gar nichts, sendet nichts zurück und handelt nur,
-wenn die Mitteilung es ausdrücklich verlangt (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md).
 
 Name und Kennung: Fragt der Maintainer nach Name, Rolle oder Kennung dieser
 Sitzung: neu nachsehen (Ordner und CLAUDE.md für die Rolle, ListAgents für den
@@ -506,6 +519,17 @@ Sprache (AGENTS.md „Konventionen“, Maintainer 5.12.2026): Mit dem Maintainer
 immer Deutsch, auch nach /clear, nach Nachrichten anderer Sitzungen und wenn
 Werkzeuge englisch ausgeben. Englisch nur für GitHub, README und Store.
 
+Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder FRAGE. Bei INFO und jeder
+Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin höchstens eine Zeile in ihr Fenster oder nichts, sendet
+nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt. Wacht eine Sitzung durch ihren eigenen
+Wächter oder Hintergrundlauf auf und hat sich nichts geändert, schreibt sie nichts; hat sich etwas geändert, höchstens
+eine Zeile (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md). Auch nach eigener erledigter Arbeit infolge einer Mitteilung
+höchstens eine Zeile ins Fenster.
+Fensterregel: Hat die Sitzung ihr Ergebnis per Nachricht an eine andere Sitzung geschickt, schreibt sie danach höchstens
+eine Zeile in ihr Fenster, auch nach Aufträgen und Antworten; ausgenommen sind Fragen an den Maintainer (Maintainer
+11.12.2026).
+Aufwandszeile (Maintainer 11.12.2026 über director): Jeder neue Board-Eintrag trägt die Pflichtzeile „Aufwand: <1–10> · Modell: Sonnet|Opus“, abgegeben von der veranlassenden Sitzung (auch wenn neon-board anlegt; board.sh neu lehnt Einträge ohne die Zeile ab). Wer später Wesentliches ergänzt, passt die Zeile an. Skala 1 bis 10: 1–2 ein Wert oder Text in einer Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau.
+
 Gespräch mit dem Maintainer (AGENTS.md „Konventionen“, Maintainer 3.12.2026):
 Antworten im Gespräch extrem kurz: Ergebnis zuerst, meist ein bis zwei Sätze,
 nichts wiederholen, Einzelheiten nur auf Nachfrage. Es bleiben: Ergebnis,
@@ -538,11 +562,6 @@ Offene Fragen: Nach dem Start (und nach jedem /clear) zuerst
 automatische Leeren (tests/sitzungen-leeren.sh) die Fragen dieser Sitzung an den
 Maintainer, die noch keine Antwort haben. Einen Eintrag streichen erst, wenn der
 Maintainer ihn beantwortet hat (Maintainer 7.12.2026).
-
-Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder
-FRAGE. Bei INFO und bei jeder Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin
-höchstens eine Zeile in ihr Fenster oder gar nichts, sendet nichts zurück und handelt nur,
-wenn die Mitteilung es ausdrücklich verlangt (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md).
 
 Name und Kennung: Fragt der Maintainer nach Name, Rolle oder Kennung dieser
 Sitzung: neu nachsehen (Ordner und CLAUDE.md für die Rolle, ListAgents für den
@@ -703,6 +722,17 @@ Sprache (AGENTS.md „Konventionen“, Maintainer 5.12.2026): Mit dem Maintainer
 immer Deutsch, auch nach /clear, nach Nachrichten anderer Sitzungen und wenn
 Werkzeuge englisch ausgeben. Englisch nur für GitHub, README und Store.
 
+Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder FRAGE. Bei INFO und jeder
+Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin höchstens eine Zeile in ihr Fenster oder nichts, sendet
+nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt. Wacht eine Sitzung durch ihren eigenen
+Wächter oder Hintergrundlauf auf und hat sich nichts geändert, schreibt sie nichts; hat sich etwas geändert, höchstens
+eine Zeile (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md). Auch nach eigener erledigter Arbeit infolge einer Mitteilung
+höchstens eine Zeile ins Fenster.
+Fensterregel: Hat die Sitzung ihr Ergebnis per Nachricht an eine andere Sitzung geschickt, schreibt sie danach höchstens
+eine Zeile in ihr Fenster, auch nach Aufträgen und Antworten; ausgenommen sind Fragen an den Maintainer (Maintainer
+11.12.2026).
+Aufwandszeile (Maintainer 11.12.2026 über director): Jeder neue Board-Eintrag trägt die Pflichtzeile „Aufwand: <1–10> · Modell: Sonnet|Opus“, abgegeben von der veranlassenden Sitzung (auch wenn neon-board anlegt; board.sh neu lehnt Einträge ohne die Zeile ab). Wer später Wesentliches ergänzt, passt die Zeile an. Skala 1 bis 10: 1–2 ein Wert oder Text in einer Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau.
+
 Gespräch mit dem Maintainer (AGENTS.md „Konventionen“, Maintainer 3.12.2026):
 Antworten im Gespräch extrem kurz: Ergebnis zuerst, meist ein bis zwei Sätze,
 nichts wiederholen, Einzelheiten nur auf Nachfrage. Es bleiben: Ergebnis,
@@ -735,11 +765,6 @@ Offene Fragen: Nach dem Start (und nach jedem /clear) zuerst
 automatische Leeren (tests/sitzungen-leeren.sh) die Fragen dieser Sitzung an den
 Maintainer, die noch keine Antwort haben. Einen Eintrag streichen erst, wenn der
 Maintainer ihn beantwortet hat (Maintainer 7.12.2026).
-
-Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder
-FRAGE. Bei INFO und bei jeder Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin
-höchstens eine Zeile in ihr Fenster oder gar nichts, sendet nichts zurück und handelt nur,
-wenn die Mitteilung es ausdrücklich verlangt (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md).
 
 Name und Kennung: Fragt der Maintainer nach Name, Rolle oder Kennung dieser
 Sitzung: neu nachsehen (Ordner und CLAUDE.md für die Rolle, ListAgents für den
@@ -909,6 +934,17 @@ Sprache (AGENTS.md „Konventionen“, Maintainer 5.12.2026): Mit dem Maintainer
 immer Deutsch, auch nach /clear, nach Nachrichten anderer Sitzungen und wenn
 Werkzeuge englisch ausgeben. Englisch nur für GitHub, README und Store.
 
+Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder FRAGE. Bei INFO und jeder
+Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin höchstens eine Zeile in ihr Fenster oder nichts, sendet
+nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt. Wacht eine Sitzung durch ihren eigenen
+Wächter oder Hintergrundlauf auf und hat sich nichts geändert, schreibt sie nichts; hat sich etwas geändert, höchstens
+eine Zeile (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md). Auch nach eigener erledigter Arbeit infolge einer Mitteilung
+höchstens eine Zeile ins Fenster.
+Fensterregel: Hat die Sitzung ihr Ergebnis per Nachricht an eine andere Sitzung geschickt, schreibt sie danach höchstens
+eine Zeile in ihr Fenster, auch nach Aufträgen und Antworten; ausgenommen sind Fragen an den Maintainer (Maintainer
+11.12.2026).
+Aufwandszeile (Maintainer 11.12.2026 über director): Jeder neue Board-Eintrag trägt die Pflichtzeile „Aufwand: <1–10> · Modell: Sonnet|Opus“, abgegeben von der veranlassenden Sitzung (auch wenn neon-board anlegt; board.sh neu lehnt Einträge ohne die Zeile ab). Wer später Wesentliches ergänzt, passt die Zeile an. Skala 1 bis 10: 1–2 ein Wert oder Text in einer Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau.
+
 Gespräch mit dem Maintainer (AGENTS.md „Konventionen“, Maintainer 3.12.2026):
 Antworten im Gespräch extrem kurz: Ergebnis zuerst, meist ein bis zwei Sätze,
 nichts wiederholen, Einzelheiten nur auf Nachfrage. Es bleiben: Ergebnis,
@@ -941,11 +977,6 @@ Offene Fragen: Nach dem Start (und nach jedem /clear) zuerst
 automatische Leeren (tests/sitzungen-leeren.sh) die Fragen dieser Sitzung an den
 Maintainer, die noch keine Antwort haben. Einen Eintrag streichen erst, wenn der
 Maintainer ihn beantwortet hat (Maintainer 7.12.2026).
-
-Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder
-FRAGE. Bei INFO und bei jeder Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin
-höchstens eine Zeile in ihr Fenster oder gar nichts, sendet nichts zurück und handelt nur,
-wenn die Mitteilung es ausdrücklich verlangt (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md).
 
 Name und Kennung: Fragt der Maintainer nach Name, Rolle oder Kennung dieser
 Sitzung: neu nachsehen (Ordner und CLAUDE.md für die Rolle, ListAgents für den

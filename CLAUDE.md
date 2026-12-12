@@ -1,1 +1,13 @@
 @AGENTS.md
+
+Nachrichtenkopf: Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder FRAGE. Bei INFO und jeder
+Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin höchstens eine Zeile in ihr Fenster oder nichts, sendet
+nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt. Wacht eine Sitzung durch ihren eigenen
+Wächter oder Hintergrundlauf auf und hat sich nichts geändert, schreibt sie nichts; hat sich etwas geändert, höchstens
+eine Zeile (Maintainer 8.12.2026, ENTSCHEIDUNGEN.md). Auch nach eigener erledigter Arbeit infolge einer Mitteilung
+höchstens eine Zeile ins Fenster.
+Fensterregel: Hat die Sitzung ihr Ergebnis per Nachricht an eine andere Sitzung geschickt, schreibt sie danach höchstens
+eine Zeile in ihr Fenster, auch nach Aufträgen und Antworten; ausgenommen sind Fragen an den Maintainer (Maintainer
+11.12.2026).
+
+Fenster neon (Maintainer 11.12.2026, direkt in neon: „Neue Regel für dein Fenster: Nach jedem Arbeitsschritt höchstens drei Zeilen – Ergebnis, Board-IDs, Problem (falls eines); keine Nacherzählung, keine Wiederholung dessen, was du anderen Sitzungen geschickt hast. Trag das in deine CLAUDE.md ein.“): gilt nur für die Sitzung neon.

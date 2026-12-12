@@ -27,6 +27,25 @@ function conversationRoot(view, i) {
   }
 }
 
+// Mail, auf die Antworten, Weiterleiten, „Als neue Nachricht bearbeiten“ und
+// „Umleiten“ bei einer zugeklappten Konversation wirken (wie Apple Mail):
+// die gewählte bzw. neueste Karte der Leseansicht; hat das Kontextmenü die
+// Auswahl auf eine andere Zeile umgelenkt (Rechtsklick auf eine nicht gewählte
+// Konversation) oder gibt es keine Karten, die neueste Mail dieser Konversation.
+// null: keine zugeklappte Konversation, Thunderbird entscheidet selbst.
+// count: gewählte Zeilen, numSelected: gewählte Mails (bei einer zugeklappten
+// Konversation alle Mails des Fadens), hdrs: deren Köpfe
+function threadCommandTarget({ count, numSelected, overridden, card, hdrs }) {
+  if (card && !overridden) {
+    return card;
+  }
+  if (count != 1 || !(numSelected > 1)) {
+    return null;
+  }
+  const newest = (hdrs || []).filter(h => h?.folder).reduce((a, b) => (!a || b.date > a.date ? b : a), null);
+  return newest ? { __mcHdr: newest } : null;
+}
+
 class EnhancerMailkarten {
   // Stylesheet der Kartenansicht samt Höhe der Vorschau
   cardStyle() {
@@ -941,6 +960,26 @@ class EnhancerMailkarten {
       clearTimeout(timer);
       timer = setTimeout(run, ms);
     };
+    // Den Kalender selbst gleich anlegen, die Geburtstage erst nach 9 s: im frischen Profil ist Thunderbirds „Home“
+    // ausgeschaltet, ohne eingeschalteten Kalender gilt der Kalender als deaktiviert (calendar-deactivated) und die
+    // Today-Pane ist weg. Kam „Geburtstage“ erst mit dem Abgleich, erschien sie 9 s nach dem Start und nahm einem
+    // vorher geöffneten Bereich die Breite (gemessen: Adressbuch kurz nach dem Start, Inhalt 1429 → 1148 px).
+    // Beim Start von Thunderbird läuft halo.spaces oft vor dessen Kalenderverwaltung (noch ohne Kalenderliste):
+    // dann im kurzen Takt warten, bis sie steht, höchstens bis zum Abgleich
+    let earlyTimer = null;
+    const early = (tries = 0) => {
+      try {
+        const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+        if (cal.manager.wrappedJSObject?.mCache) {
+          this.birthdayCalendar();
+        } else if (tries < 85) {
+          earlyTimer = setTimeout(() => early(tries + 1), 100);
+        }
+      } catch (e) {
+        log("birthdays calendar error", e);
+      }
+    };
+    early();
     schedule(9000);
     const topics = ["addrbook-contact-created", "addrbook-contact-updated", "addrbook-contact-deleted", "addrbook-directory-created", "addrbook-directory-deleted"];
     const obs = { observe: () => schedule() };
@@ -992,6 +1031,7 @@ class EnhancerMailkarten {
     AddonManager.addAddonListener(addonListener);
     this.restorers.push(() => {
       clearTimeout(timer);
+      clearTimeout(earlyTimer);
       for (const topic of topics) {
         Services.obs.removeObserver(obs, topic);
       }
@@ -1022,6 +1062,22 @@ class EnhancerMailkarten {
       log("birthdays remove error", e);
     }
     Services.prefs.clearUserPref(BDAY_CAL_PREF);
+  }
+
+  // Kalender „Geburtstage“ – wie bei Apple immer vorhanden (auch ohne
+  // Geburtstage), damit er sich in der Kalenderliste ein- und ausblenden lässt
+  birthdayCalendar() {
+    const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+    let calendar = cal.manager.getCalendarById(Services.prefs.getStringPref(BDAY_CAL_PREF, ""));
+    if (!calendar) {
+      calendar = cal.manager.createCalendar("memory", Services.io.newURI("moz-memory-calendar://"));
+      calendar.name = tr("Birthdays");
+      calendar.setProperty("color", "#FF2D55");
+      calendar.setProperty("suppressAlarms", true);
+      cal.manager.registerCalendar(calendar);
+      Services.prefs.setStringPref(BDAY_CAL_PREF, calendar.id);
+    }
+    return calendar;
   }
 
   async syncBirthdays() {
@@ -1075,17 +1131,7 @@ class EnhancerMailkarten {
         }
       }
     }
-    // wie bei Apple immer vorhanden (auch ohne Geburtstage), damit er sich
-    // in der Kalenderliste ein- und ausblenden lässt
-    let calendar = cal.manager.getCalendarById(Services.prefs.getStringPref(BDAY_CAL_PREF, ""));
-    if (!calendar) {
-      calendar = cal.manager.createCalendar("memory", Services.io.newURI("moz-memory-calendar://"));
-      calendar.name = tr("Birthdays");
-      calendar.setProperty("color", "#FF2D55");
-      calendar.setProperty("suppressAlarms", true);
-      cal.manager.registerCalendar(calendar);
-      Services.prefs.setStringPref(BDAY_CAL_PREF, calendar.id);
-    }
+    const calendar = this.birthdayCalendar();
     if (hide) {
       // wie das Häkchen: aus der sichtbaren Kalendersammlung jedes Fensters nehmen
       for (const win of Services.wm.getEnumerator("mail:3pane")) {
@@ -1398,6 +1444,21 @@ class EnhancerMailkarten {
       }
     });
     mo.observe(doc.getElementById("messageHeader") || doc.documentElement, { childList: true, subtree: true });
+    // Neue Mail: eigener Kopf (Ordner, Hinweise, Bild) gleich mit Thunderbirds Kopf, im selben Schritt (onEndHeaders,
+    // vor dem nächsten Bild) – über den Beobachter kam er erst eine Aufgabe später, dazwischen stand im ersten Bild
+    // Thunderbirds neuer Kopf mit Ordner und Verteiler-Hinweis der vorigen Mail (gemessen nach einem Ordnerwechsel)
+    const headerListener = {
+      onStartHeaders() {},
+      onEndHeaders() {
+        try {
+          run();
+          shorten();
+        } catch (e) {
+          log("header listener error", e);
+        }
+      },
+    };
+    win.gMessageListeners?.push(headerListener);
     shorten();
     run();
     this.hookNotificationLayout(doc);
@@ -1405,6 +1466,10 @@ class EnhancerMailkarten {
     this.hookAttachmentQuickLook(doc);
     this.addWinRestorer(win, () => {
       mo.disconnect();
+      const at = win.gMessageListeners?.indexOf(headerListener) ?? -1;
+      if (at >= 0) {
+        win.gMessageListeners.splice(at, 1);
+      }
       delete doc.__mcHdrAvatar;
       delete doc.__mcDateMoves;
       // Datum zurück an seinen Platz, eigene Elemente entfernen
@@ -1582,8 +1647,10 @@ class EnhancerMailkarten {
       }
       return;
     }
-    const type = command == "cmd_reply" ? T.ReplyToSender
+    const type = command == "cmd_reply" || command == "cmd_replySender" ? T.ReplyToSender
       : command == "cmd_replyall" ? T.ReplyAll
+      : command == "cmd_editAsNew" ? T.EditAsNew
+      : command == "cmd_redirect" ? T.Redirect
       : command == "cmd_replylist" ? T.ReplyToList
       : command == "cmd_forwardInline" ? T.ForwardInline
       : command == "cmd_forwardAttachment" ? T.ForwardAsAttachment

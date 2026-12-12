@@ -43,7 +43,7 @@ termin_eintragen 2026-12-04T09:00+01:00 neon "älter als 24 Std" Plan >/dev/null
 wecker_pruefen $T
 pruefe "A: trocken schreibt „würde tippen“ für neon (tmux)" '[[ $(wlog) == *"trocken an neon (tmux): würde tippen"* ]]'
 pruefe "A: je fälligem Termin ein eigener Anstoß mit Zeit und Text" '(( $(tippzahl) == 2 )) && grep -q "Termin 05.12. 09:30 (Anstoß 1/3): Übergabe lesen" $T/n/wecker.log && grep -q "Termin 05.12. 09:45 (Anstoß 1/3): Kopien prüfen" $T/n/wecker.log'
-pruefe "A: nicht fällig, fremde Sitzung und über 24 Std. alt nicht dabei" '[[ $(wlog) != *"später fällig"* && $(wlog) != *"nicht für neon"* && $(wlog) != *"älter als 24"* ]]'
+pruefe "A: nicht fällig, fremde Sitzung und über 24 Std. alt nicht dabei" '[[ $(wlog) != *"später fällig"* && $(wlog) != *"älter als 24"* ]] && ! grep "an neon (tmux)" $T/n/wecker.log | grep -q "nicht für neon"'
 pruefe "A: Anstoß sagt „nicht ausführbar → termin verschieben …“ samt Hilfen" '[[ $(wlog) == *"nicht ausführbar → termin verschieben mit neuer Uhrzeit und Grund statt offen lassen"*termin_eintragen* ]]'
 pruefe "A: Vermerk vor dem Senden (2 Termine, 2 Anstöße)" '(( $(grep -c "${TAB}anstoss${TAB}" $T/n/wecker-stand.tsv) == 2 && $(grep -c "anstoss-nachricht" $T/n/wecker-stand.tsv) == 2 ))'
 HALO_JETZT=2026-12-05T10:05+01:00 wecker_pruefen $T
@@ -70,9 +70,9 @@ wecker_pruefen $T
 pruefe "A: 21:40 Abendtermin getippt, morgiger erst zu seiner Zeit" '(( $(tippzahl) == 1 )) && [[ $(wlog) == *abends* && $(wlog) != *"morgen früh"* ]]'
 HALO_JETZT=2026-12-06T08:30+01:00 wecker_pruefen $T
 pruefe "A: 08:30 morgiger Termin zu seiner Zeit" '(( $(tippzahl) == 2 )) && [[ $(tail -1 $T/n/wecker.log) == *"morgen früh"* ]]'
-neu 2026-12-10T13:00+01:00
-termin_eintragen 2026-12-10T12:50+01:00 neon "mittags" Plan >/dev/null
-print -r -- "2026-12-10 12:58:00 warte: Claude-Sitzung 904fd5df arbeitet gerade am Repo" > $T/n/2026-12-10-tagesroutine.log
+neu 2026-12-02T13:00+01:00
+termin_eintragen 2026-12-02T12:50+01:00 neon "mittags" Plan >/dev/null
+print -r -- "2026-12-02 12:58:00 warte: Claude-Sitzung 904fd5df arbeitet gerade am Repo" > $T/n/2026-12-02-tagesroutine.log
 wecker_pruefen $T
 pruefe "A: wartende Tagesroutine hält den Anstoß nicht auf" '(( $(tippzahl) == 1 ))'
 
@@ -83,13 +83,17 @@ HALO_WECKER_RELEASE=1 wecker_pruefen $T; HALO_WECKER_RELEASE=1 HALO_JETZT=2026-1
 pruefe "Release läuft: kein Anstoß, einmal „wartet: Release läuft“ im Protokoll" '(( $(tippzahl) == 0 && $(zahl "wartet: Release läuft") == 1 ))'
 HALO_JETZT=2026-12-05T10:35+01:00 wecker_pruefen $T
 pruefe "Release fertig: Anstoß folgt" '(( $(tippzahl) == 1 )) && [[ $(tail -1 $T/n/wecker.log) == *"nach dem Release"* ]]'
-neu 2026-12-07T13:00+01:00
-termin_eintragen 2026-12-07T12:50+01:00 neon "mittags" Plan >/dev/null
+# Kein Haltegrund mehr: das Tag-Release-Fenster 12:45-16:00 allein (10.12.2026); nur ein laufendes Release hält zurück
+neu 2026-12-10T12:46+01:00
+termin_eintragen 2026-12-10T12:45+01:00 neon "Kontingent-Bericht" Plan >/dev/null
 wecker_pruefen $T
-pruefe "Probetag 12:45 bis Ende Tag-Release: kein Anstoß" '(( $(tippzahl) == 0 ))'
-: > $T/n/2026-12-07-tag-release.erg
-wecker_pruefen $T
-pruefe "Probetag nach dem Tag-Release (Ergebnisdatei): Anstoß" '(( $(tippzahl) == 1 ))'
+pruefe "12:45 im Fenster, kein Release: Anstoß, nicht „wartet“" '(( $(tippzahl) == 1 && $(zahl "wartet") == 0 )) && grep -q "${TAB}anstoss${TAB}" $T/n/wecker-stand.tsv'
+neu 2026-12-10T12:46+01:00
+termin_eintragen 2026-12-10T12:45+01:00 neon "Kontingent-Bericht" Plan >/dev/null
+HALO_WECKER_RELEASE=1 wecker_pruefen $T
+pruefe "12:45 im Fenster, Release läuft: wartet" '(( $(tippzahl) == 0 && $(zahl "wartet: Release läuft") == 1 ))'
+HALO_JETZT=2026-12-10T12:51+01:00 wecker_pruefen $T
+pruefe "Release endet im Fenster (kein Ergebnisdatei): nächster Lauf stößt sofort an" '(( $(tippzahl) == 1 )) && grep -q "${TAB}anstoss${TAB}" $T/n/wecker-stand.tsv'
 
 # neon beschäftigt: nicht in die Warteschlange tippen, warten bis frei
 neu 2026-12-05T10:00+01:00
@@ -188,6 +192,36 @@ wecker_pruefen $T
 pruefe "trocken: tmux wird nie aufgerufen" '[[ ! -e $T/tmux.args ]] && (( $(tippzahl) == 1 ))'
 unset HALO_TMUX TMUX_ARGS HALO_WECKER_TIPP_PAUSE
 
+# --- Wer = ausführende Sitzung; überfällig für alle (Maintainer 10.12.2026) ---
+neu 2026-12-05T10:00+01:00
+termin_eintragen 2026-12-05T09:30+01:00 orga "Stufe-1-Bau der Kopien" Plan >/dev/null 2>&1
+termin_eintragen 2026-12-05T09:31+01:00 orga "Kopien gegenlesen, nur lesend" Plan >/dev/null 2>&1
+wecker_pruefen $T
+pruefe "Wer: Bau-Zeile mit Wer orga meldet an neon und director" '(( $(zahl "an neon: würde senden.*falschem Wer") == 1 && $(zahl "an director: würde senden.*falschem Wer") == 1 ))'
+pruefe "Wer: Bau-Zeile mit Wer orga stößt neon trotzdem an" '(( $(tippzahl) == 1 )) && grep -q "an neon (tmux).*Stufe-1-Bau der Kopien" $T/n/wecker.log'
+pruefe "Wer: reine orga-Prüfzeile (Gegenlesen) meldet nicht und stößt neon nicht an" '! grep -q "gegenlesen" <<<"$(grep "falschem Wer\|an neon (tmux)" $T/n/wecker.log)"'
+HALO_JETZT=2026-12-05T10:03+01:00 wecker_pruefen $T
+pruefe "Wer: Meldung nur einmal je Zeile" '(( $(zahl "falschem Wer") == 2 ))'
+neu 2026-12-05T10:00+01:00
+termin_eintragen 2026-12-05T09:30+01:00 orga "Morgenbrief-Entwurf vorlegen" Plan >/dev/null 2>&1
+termin_eintragen 2026-12-05T09:50+01:00 designer "Seitenleiste ansehen" Plan >/dev/null 2>&1
+termin_eintragen 2026-12-05T09:30+01:00 nachtlauf "Routine-Zeile" Plan >/dev/null 2>&1
+wecker_pruefen $T
+pruefe "überfällig: orga-Zeile (über 15 Min.) stößt orga an, Protokollzeile „Anstoß an orga“" '(( $(zahl "Anstoß an orga:") == 1 && $(zahl "an orga: würde senden.*Morgenbrief-Entwurf vorlegen") == 1 )) && (( $(zahl "falschem Wer") == 0 ))'
+pruefe "überfällig: unter 15 Min. noch kein Anstoß (designer 09:50)" '(( $(zahl "Anstoß an designer") == 0 ))'
+pruefe "überfällig: Routine ist keine Sitzung, nur Protokollzeile" '(( $(zahl "Kein Anstoß an nachtlauf") == 1 && $(zahl ": würde senden.*Routine-Zeile") == 0 && $(zahl "nachtlauf: würde") == 0 ))'
+HALO_JETZT=2026-12-05T10:10+01:00 wecker_pruefen $T
+pruefe "überfällig: designer nach 15 Min. angestoßen, orga nicht zweimal" '(( $(zahl "Anstoß an designer:") == 1 && $(zahl "Anstoß an orga:") == 1 ))'
+HALO_JETZT=2026-12-05T22:00+01:00 wecker_pruefen $T
+neu 2026-12-05T22:00+01:00
+termin_eintragen 2026-12-05T21:00+01:00 orga "Nachts nicht stören" Plan >/dev/null 2>&1
+wecker_pruefen $T
+pruefe "überfällig: nachts (ab 21:30) kein Anstoß an andere Sitzungen" '(( $(zahl "Anstoß an orga") == 0 ))'
+neu 2026-12-05T10:00+01:00
+termin_eintragen 2026-12-05T09:00+01:00 orga "Erledigt" Plan >/dev/null 2>&1; termin_abhaken Erledigt >/dev/null 2>&1
+wecker_pruefen $T
+pruefe "überfällig: erledigte Zeile stößt nicht an" '(( $(zahl "Anstoß an orga") == 0 ))'
+
 # --- B: director wecken ---
 neu 2026-12-05T09:40+01:00
 wecker_pruefen $T
@@ -243,7 +277,8 @@ pruefe "an: Ergebnis „gesendet“ im Protokoll" '[[ $(wlog) == *"an an directo
 u() { date -j -f '%F %H:%M:%S' "$1:00" +%s }
 mkdir -p $T/m
 pruefe "Sperre: vor 09:15 gesperrt" '! mac_frei_bis $(u "2026-12-05 09:10") $T/m'
-pruefe "frei: Sa 12.12. 10:00 → letzter Start 20:30, Ende 22:00" '[[ $(mac_frei_bis $(u "2026-12-12 10:00") $T/m) == "frei $(u "2026-12-12 20:30") $(u "2026-12-12 22:00")" ]]'
+pruefe "frei: Sa 12.12. 10:00 → vor dem Tag-Release-Fenster nur bis 12:00 (dauerhaft)" '[[ $(mac_frei_bis $(u "2026-12-12 10:00") $T/m) == "frei $(u "2026-12-12 12:00") $(u "2026-12-12 12:00")" ]]'
+pruefe "frei: Sa 12.12. 16:30 → letzter Start 20:30, Ende 22:00" '[[ $(mac_frei_bis $(u "2026-12-12 16:30") $T/m) == "frei $(u "2026-12-12 20:30") $(u "2026-12-12 22:00")" ]]'
 # Maintainer 8.12.2026 Punkt 5: frei auch bis 00:40 und vom Ende des Nachtlaufs bis 09:00
 pruefe "frei: Do 10.12. 17:00 → bis 00:40 des Folgetags" '[[ $(mac_frei_bis $(u "2026-12-10 17:00") $T/m) == "frei $(u "2026-12-11 00:40") $(u "2026-12-11 00:40")" ]]'
 pruefe "frei: Do 10.12. 21:05 (keine Sperre ab 21:00 mehr)" '[[ $(mac_frei_bis $(u "2026-12-10 21:05") $T/m) == "frei $(u "2026-12-11 00:40") $(u "2026-12-11 00:40")" ]]'
@@ -285,11 +320,19 @@ pruefe "blind: neon nicht gefunden, eine Zeile im wecker.log je Tag" '(( $(zahl 
 pruefe "blind: eine Meldung in handeln.log, Format Zeit wecker Text" '(( $(grep -c " wecker Wecker blind: Sitzung neon" $HALO_HANDELN_LOG) == 1 ))'
 HALO_JETZT=2026-12-06T10:05+01:00 wecker_pruefen $T
 pruefe "blind: am nächsten Tag wieder" '(( $(grep -c " wecker Wecker blind" $HALO_HANDELN_LOG) == 2 ))'
+pruefe "blind: je Tag einmal Meldung an neon und an director (trocken: würde senden)" '(( $(zahl "trocken an neon: würde senden.*Wecker blind (Leitstand)") == 2 && $(zahl "trocken an director: würde senden.*Wecker blind (Leitstand)") == 2 ))'
+# scharf: Zustellung über an_neon mit Ziel neon bzw. director (Attrappe, keine echte Meldung), nie push/iPhone
+neu 2026-12-05T10:00+01:00 an
+export HALO_HANDELN_LOG=$T/n/handeln.log HALO_WECKER_NEON_FEHLT=1
+( an_neon() { print -r -- "$HALO_NEON_SITZUNG|$2|$1" >> $T/n/an_neon.txt }; push() { print -r -- "$*" >> $T/n/push.txt }
+  wecker_pruefen $T; HALO_JETZT=2026-12-05T10:05+01:00 wecker_pruefen $T )
+pruefe "blind scharf: an_neon je einmal an neon und director (Routine wecker), kein push" '(( $(grep -c "^neon|wecker|Wecker blind (Leitstand)" $T/n/an_neon.txt) == 1 && $(grep -c "^director|wecker|Wecker blind (Leitstand)" $T/n/an_neon.txt) == 1 )) && [[ ! -e $T/n/push.txt ]] && (( $(zahl "an director: gesendet: Wecker blind") == 1 ))'
 neu 2026-12-05T10:00+01:00
 export HALO_HANDELN_LOG=$T/n/handeln.log HALO_WECKER_NEON_FEHLT=0
 : > $T/n/2026-12-05-tagesroutine.log; chmod 000 $T/n/2026-12-05-tagesroutine.log
 wecker_pruefen $T; chmod 600 $T/n/2026-12-05-tagesroutine.log
 pruefe "blind: Tagesroutine-Log unlesbar" '(( $(grep -c "Tagesroutine-Log unlesbar" $HALO_HANDELN_LOG) == 1 )) || [[ $(id -u) == 0 ]]'
+pruefe "blind: Tagesroutine-Log unlesbar an neon und director" '(( $(zahl "an neon: würde senden.*Tagesroutine-Log unlesbar") == 1 && $(zahl "an director: würde senden.*Tagesroutine-Log unlesbar") == 1 )) || [[ $(id -u) == 0 ]]'
 neu 2026-12-05T10:00+01:00
 export HALO_HANDELN_LOG=$T/n/handeln.log HALO_WECKER_NEON_FEHLT=0
 wecker_pruefen $T

@@ -12,9 +12,9 @@
 #     dann entfallen „letzter Nachtlauf ohne Release“ und „höchstens ein Release pro Tag“. Alles andere unverändert.
 #     Aufruf von tests/zwischen-release.zsh nach Push und grüner CI samt Windows.
 #   tests/release-unter-tage.sh --tag [--director-fehler <Grund>] [--pruefen] <version> <notizen>
-#     Tag-Release (Probe 3.–9.12.2026, docs/release.md „Tag-Release“ Punkte 1–8; Fable 30.11.2026 im Auftrag des
+#     Tag-Release (ab 2026-12-10 dauerhaft und täglich, Probe 3.–9.12.2026, docs/release.md „Tag-Release“ Punkte 1–8; Fable 30.11.2026 im Auftrag des
 #     Maintainers, Schalter freigegeben 1.12.2026). Statt „letzter Nachtlauf ohne Release“ und „heute noch kein Release“:
-#     nur Probe-Tage 2026-12-03 bis 2026-12-09, Beginn 13:00 bis 15:00 (wer wegen „belegt“ wartet, ruft erneut auf),
+#     ab 2026-12-10 dauerhaft, täglich (Maintainer 9.12.2026), Beginn 13:00 bis 15:00 (wer wegen „belegt“ wartet, ruft erneut auf),
 #     heute noch kein Release am Tag (Tag ab 09:00 = Release unter Tage oder Tag-Release; höchstens zwei je Tag),
 #     Woche höchstens 10 Punkte über dem Soll, Stand von origin/main schon um 13:00 auf main mit grünem Push-Lauf samt
 #     Mac, mindestens 3 Commits mit Produktcode (extension/, chrome/) seit dem letzten Release – weniger nur mit
@@ -65,9 +65,15 @@ cd $REPO || abbruch "kein Checkout unter $REPO"
 # gut eine Stunde („Release vor 01:00“); mit 22:00 scheiterte jeder Push nach etwa 20:45 hier, nachdem er schon auf main war (18.11.2026)
 J=${HALO_JETZT:-$(date +%H%M)}; J=$((10#$J))
 HEUTE=${HALO_HEUTE:-$(date +%F)} BER=${HALO_BERICHTE:-$HOME/halo-berichte}
+# Tag-Release veröffentlicht spätestens 16:00; gleiche Uhr wie die Prüfung 13:00 bis 15:00 ($J, HALO_JETZT sonst echte Uhr)
+tagrel_ende_pruefen() {
+  [[ -n $TAGREL ]] || return 0
+  if (( J >= 1600 )); then abbruch "nach 16:00 – Tag-Release fällt heute aus (die Marke bleibt, der Nachtlauf veröffentlicht)"
+  fi
+}
 if [[ -n $TAGREL ]]; then
-  # Probe 3.–9.12.2026 (docs/release.md „Tag-Release“); davor und danach inaktiv, bis der Maintainer anders entscheidet
-  [[ $HEUTE > 2026-12-02 && $HEUTE < 2026-12-10 ]] || abbruch "Tag-Release nur in der Probe 2026-12-03 bis 2026-12-09 (heute $HEUTE)"
+  # Tag-Release gilt ab 2026-12-10 dauerhaft und täglich (Maintainer 9.12.2026); vor der Probe (bis 2026-12-02) inaktiv
+  [[ $HEUTE > 2026-12-02 ]] || abbruch "Tag-Release erst ab 2026-12-03 (heute $HEUTE)"
   # Prüfung um 13:00, Warten auf einen belegten Mac mini längstens bis 15:00 (Punkt 3)
   (( J >= 1300 && J <= 1500 )) || abbruch "Tag-Release nur zwischen 13:00 und 15:00 (jetzt $(printf %04d $J))"
 elif [[ -n $VOLLDAMPF ]]; then
@@ -172,6 +178,10 @@ print("ja" if c.strftime("%F %H%M") <= sys.argv[2] + " 1300" else "nein")' $CI[2
 fi
 print -r -- "OK: Bedingungen erfüllt ($G; letztes Release $LETZT${VORAB:+; Vorprüfung ohne Version, README und Notizen})"
 [[ -n $PRUEFEN ]] && exit 0
+# Urteil „Release JA“ für den Schweige-Wächter festhalten (release_urteil_setzen in tests/lauf-hilfen.zsh; der Wecker meldet
+# an neon und director, wenn 2 Stunden danach kein neueres Release da ist). In einer Unterschale, ein Fehler hält nichts auf.
+( LOG=${LOG:-/dev/null}; (( $+functions[release_urteil_setzen] )) || source $HIER/lauf-hilfen.zsh; release_urteil_setzen ) 2>/dev/null \
+  || print -r -- "Hinweis: Release-Urteil für den Schweige-Wächter nicht gesetzt (${HALO_NACHT_DIR:-$HOME/halo-nacht}/release-urteil.txt), Release geht weiter"
 
 # Echtes Rot (Push-Lauf zu origin/main rot, auch nach der Wiederholung durch den CI-Wächter, Versuch ≥ 2): Zähler
 # ~/halo-nacht/rot-zaehler.txt (rot_eintragen, Schlüssel „Stand <Hash>“) und Meldung an neon mit der Modellstufe
@@ -210,5 +220,5 @@ fi
 NUR_CI=1 ./release.sh $VERSION || { rot_melden $(git rev-parse origin/main); abbruch "release.sh $VERSION gescheitert (keine vollständig grüne CI samt Windows oder Update-Test rot)" }
 grep -q '^test=.*Windows: Lauf' dist/release-$VERSION.ok 2>/dev/null || abbruch "Testmarke ohne grünen Windows-Lauf"
 # Tag-Release veröffentlicht spätestens 16:00 (Punkt 3), sonst fällt es aus, ohne Nachholen
-[[ -n $TAGREL ]] && (( 10#$(date +%H%M) >= 1600 )) && abbruch "nach 16:00 – Tag-Release fällt heute aus (die Marke bleibt, der Nachtlauf veröffentlicht)"
+tagrel_ende_pruefen
 ./publish.sh $VERSION $NOTIZEN

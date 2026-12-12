@@ -4,7 +4,7 @@ Hinweise für KI-Agenten (Claude Code, Codex, …), die an halo.spaces arbeiten.
 Für Nutzer siehe `README.md`, für den Store `store/README.md`. Diese Datei enthält nur, was **jede**
 Sitzung braucht. Was eine einzelne Stelle tut, steht in ihrer Stellenkarte unter `docs/stellen/`;
 Einzelheiten stehen in `docs/` (bei Bedarf lesen, nie per `@` einbinden). Die Wortlaute aller
-Entscheidungen des Maintainers stehen mit Datum in `ENTSCHEIDUNGEN.md`.
+Entscheidungen des Maintainers stehen mit Datum in `ENTSCHEIDUNGEN.md` (ab Dezember; frühere Monate: `docs/entscheidungen/`).
 
 ## Worum es geht
 
@@ -58,7 +58,9 @@ Für alle Stellen und Sitzungen gilt:
   Ablehnung oder Rückfrage.
 - **Nachrichtenkopf:** Jede Nachricht an eine andere Sitzung beginnt mit INFO, AUFTRAG oder FRAGE. Bei INFO und jeder
   Mitteilung ohne Frage oder Auftrag schreibt die Empfängerin höchstens eine Zeile in ihr Fenster oder nichts, sendet
-  nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt (Maintainer 8.12.2026, `ENTSCHEIDUNGEN.md`).
+  nichts zurück und handelt nur, wenn die Mitteilung es ausdrücklich verlangt. Wacht eine Sitzung durch ihren eigenen
+  Wächter oder Hintergrundlauf auf und hat sich nichts geändert, schreibt sie nichts; hat sich etwas geändert, höchstens
+  eine Zeile (Maintainer 8.12.2026, `ENTSCHEIDUNGEN.md`).
 - **Design-Einträge:** Jeder Eintrag zu Optik und Design geht an den designer; keine andere Sitzung
   setzt einen Design-Eintrag selbst um (Maintainer 15.11.2026, `ENTSCHEIDUNGEN.md`; Karte designer).
 - Eine Stelle committet nur ihre eigenen Dateien laut Karte. Regeländerungen nur mit OK des Maintainers.
@@ -183,6 +185,7 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
 - **Nicht Eiliges nimmt der Nachtlauf mit:** Sitzungen auf neon committen Fertiges auf `main` und
   pushen nicht, außer etwas hängt davon ab. Ungespeicherte Änderungen anderer Sitzungen legt der
   Nachtlauf auf `rest/<datum>`, nie auf `main` und nie in ein Release – wer fertig ist, committet selbst.
+- **Termine nicht auf morgen schieben** (Maintainer 9.12.2026): Ein Termin wird nicht auf einen späteren Tag verschoben, solange heute noch ein Fenster frei sein kann. Fehlt nur ein freies Fenster, bleibt er heute mit der Bedingung „sobald frei bzw. im Sparmodus“. Fehlt eine Voraussetzung, wird sie heute zuerst erledigt. Erst wenn bis 22:00 kein Fenster frei war, auf den nächsten Tag mit echter Uhrzeit. Jede Verschiebung auf einen anderen Tag nennt den Grund (`ENTSCHEIDUNGEN.md`).
 - **Den Nachtlauf nicht behindern:** Jede von Hand gestartete Sitzung plant so, dass um 01:30 nichts
   mehr läuft: ab 00:00 keinen Push mit Codeänderung mehr, keine Testläufe auf neon über 01:30 hinaus,
   keine Runde, die um 01:30 noch arbeitet.
@@ -208,7 +211,7 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
 
 - **Wann:** Jede Sitzung darf ohne Rückfrage veröffentlichen, auch nachts; Fehler werden mit einem
   neuen Update nach vorn korrigiert. Tagsüber höchstens ein Tag-Release (13:00, `docs/release.md`
-  „Tag-Release“; Probe 3.–9.12.2026), sonst tagsüber nur, was Nutzer gerade spüren; alles andere
+  „Tag-Release“; dauerhaft und täglich, Maintainer 9.12.2026), sonst tagsüber nur, was Nutzer gerade spüren; alles andere
   veröffentlicht der nächste Nachtlauf. Patch für Korrekturen, Minor für
   Funktionen; Versionshinweise im `README.md` (eigener Commit) und als englische Notizen-Datei.
   Ausnahme nach einem Nachtlauf ohne Release: Release unter Tage entscheidet der director (Karte
@@ -227,8 +230,8 @@ Tagesroutine, Wächtern und Routinen: `docs/testrechner.md` (vor Arbeit auf neon
   Windows; Bedingungen in `docs/release.md` „Gezielte Reparaturrunde“. Rote Release-CI:
   Rücknahme nur über `tests/rot-nebenzweig.sh` (`docs/release.md`).
 - **Höchstens zwei reguläre Releases pro Kalendertag:** eines des Nachtlaufs und ein Tag-Release
-  (Probe 3.–9.12.2026, Fable 30.11.2026 im Auftrag des Maintainers; endet die Probe am Mi 9.12. ohne seinen
-  Satz, gilt ab Do 10.12. wieder eines) (im Volldampf Zwischen-Releases nach `docs/release.md` „Volldampf“). Notfall-Release nur bei einem schweren Fehler bei Nutzern.
+  (dauerhaft und täglich seit der Probe 3.–9.12.2026, Maintainer 9.12.2026, `ENTSCHEIDUNGEN.md`)
+  (im Volldampf Zwischen-Releases nach `docs/release.md` „Volldampf“). Notfall-Release nur bei einem schweren Fehler bei Nutzern.
 - **Hotfix** nur auf ausdrückliche Anweisung des Maintainers und nur ohne Änderung am Aussehen:
   `HOTFIX="<Muster>" ./release.sh x.y.z`.
 - Zwischen `release.sh` und `publish.sh` nicht neu bauen (sonst passt der Hash nicht). Meldet
@@ -285,7 +288,12 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
   reinen Funktionen. Doppelte zusammenlegen; „Wartet auf OK“ bleibt liegen. Bereichsfolge global, Mail,
   Kalender, Adressbuch, Aufgaben, Einstellungen, Chat; Schwere vor Bereich; Alterszuschlag nach
   `tests/haeufung.py`; ausdrückliche Wünsche im Gespräch haben Vorrang; bei gleicher Wichtigkeit
-  Begonnenes vor Neuem (Maintainer 2.12.2026). Einzelheiten: `docs/board.md`.
+  Begonnenes vor Neuem (Maintainer 2.12.2026). **In Progress heißt in Arbeit** (Maintainer 10.12.2026,
+  `ENTSCHEIDUNGEN.md`): Ein Eintrag steht nur auf In Progress, solange ein nächster Schritt ohne Wartebedingung möglich
+  ist; wartet er auf einen Baustein, geht er auf Todo, wartet er auf Abnahme oder den Maintainer, auf „Wartet auf OK“,
+  jeweils mit Notiz, worauf. Jede Übergabe an den Nachtlauf beginnt nach Release-Blockern und Vorzug des Maintainers mit
+  dem Block „In Progress“ (alle Einträge mit nächstem Schritt), neue Einträge erst danach. Einzelheiten: `docs/board.md`.
+- **Vorzug nur auf Nennung:** Ein Eintrag wird nur vorgezogen, wenn der Maintainer den Vorzug ausdrücklich nennt; sonst gilt die Reihenfolge oben. Das gilt für alle Sitzungen, Nachtlauf, Tagesroutine und Sparmodus; ein neuer Eintrag oder eine Nennung durch eine Sitzung ist kein Vorzug (Maintainer 8.12.2026, `ENTSCHEIDUNGEN.md`).
 - **Wer die Liste abarbeitet:** die Läufe (Karte engineer), jede andere Sitzung nur auf Aufforderung des
   Maintainers (dann ohne Rückfrage je Eintrag; je Eintrag committen, gesammelt pushen).
 - **Wünsche und Meldungen von Nutzern** kommen nie sofort ins Board: erst Einschätzung zu Machbarkeit
@@ -312,6 +320,8 @@ Apple-Vorlagen, Notweg, Archivsuche: `docs/board.md`.
   offenen Einträge (gleicher Fehler, gleiche Stelle, gleiches GitHub-Issue). Ist deren Soll durch die Korrektur nachweislich
   erfüllt, schließt neon-board sie mit Verweis (Done heißt archivieren); sonst Notiz „vermutlich mit <Version> erledigt,
   prüfen“ (Maintainer 7.12.2026, `ENTSCHEIDUNGEN.md`; Ablauf nach dem Release: `docs/release.md`).
+- **Titelanfang und Verweiszeile** (Maintainer 10.12.2026 über director, „alle vier beauftragen“, Fable-Bericht `2026-12-10-board-bereiche-fable.md`): Titel neuer Einträge beginnen mit einem von elf Anfängen (Mail, Kalender, Adressbuch, Aufgaben, Chat, Einstellungen, Seitenleiste, Bausteine, Tests, Betrieb, Store); jeder neue oder nachgetragene Eintrag trägt die Zeile „Überholt durch / Ersetzt: <ID oder –>“ (`docs/board.md`, `ENTSCHEIDUNGEN.md`).
+- **Aufwandszeile** (Maintainer 11.12.2026 über director, `ENTSCHEIDUNGEN.md`): Jeder neue Eintrag (egal ob die Sitzung ihn selbst oder über neon-board anlegt) trägt die Pflichtzeile `Aufwand: <1–10> · Modell: Sonnet|Opus` (Skala 1 bis 10: 1–2 ein Wert oder Text in einer Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau), abgegeben von der **veranlassenden** Sitzung (z. B. designer), nicht von neon-board; wer später Wesentliches ergänzt, passt sie an. `board.sh neu` lehnt Einträge ohne gültige Zeile ab. Der Sparmodus nimmt automatisch offene App-Einträge mit Aufwand ≤ `SPAR_MAX_AUFWAND` (`tests/tagesroutine.conf`, Start 3) und Modell Sonnet (`docs/regelwerk-kontingent.md`); scheitert einer, steigt der Aufwand um 2 (höchstens 10) und er wird nie wieder automatisch genommen.
 - **Entscheidungen des Maintainers wörtlich:** mit Zitat und Herkunft eintragen (neu auch in
   `ENTSCHEIDUNGEN.md`), nie umschreiben; ändern oder aufheben nur mit neuem Zitat; eigene Deutungen
   kennzeichnen.

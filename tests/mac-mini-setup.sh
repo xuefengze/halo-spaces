@@ -924,6 +924,8 @@ pruefe_laeufe() {
     '<key>StartCalendarInterval</key>
   <dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>' \
     wochenpruefung "sonntags 08:00, Berichte in ~/halo-berichte"
+  # nur samstags 08:00 (director 10.12.2026: kein Umbau auf täglich); werktags startet die Tagesroutine die Prüfung
+  # vorgezogen im Hintergrund (vorpruefung.zsh doku_vorziehen, mehr als 150 neue Zeilen in AGENTS.md oder ENTSCHEIDUNGEN.md)
   pruefe_agent "Doku-Prüfung" at.halo-spaces.dokupruefung wochenpruefung.sh $HOME/Library/Logs/halo-dokupruefung.log \
     '<key>StartCalendarInterval</key>
   <dict><key>Weekday</key><integer>6</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>' \
@@ -935,7 +937,7 @@ pruefe_laeufe() {
   pruefe_agent "Morgenbrief" at.halo-spaces.morgenbrief morgenbrief.sh $HOME/Library/Logs/halo-morgenbrief.log \
     '<key>StartCalendarInterval</key>
   <dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>30</integer></dict>' \
-    morgenbrief "täglich 08:30 der Tagesbericht und eine iPhone-Meldung (am Wochenende nur bei Auffälligkeiten), Bericht in ~/halo-berichte"
+    morgenbrief "täglich 08:30 Vorprüfung; Tagesbericht und eine iPhone-Meldung nur bei Handlungsbedarf, Bericht in ~/halo-berichte"
   # Leitstand-Zubringer (neon-Auftrag #44, Maintainer 18.11.2026, Takt „Alle 5 Minuten“): status.json ins private Repo
   # sruf79/halo-status, ohne Claude außer kontingent.sh (höchstens alle 15 Minuten); keine Pausen-Routine
   pruefe_agent "Leitstand" at.halo-spaces.leitstand leitstand-status.zsh $HOME/Library/Logs/halo-leitstand.log \

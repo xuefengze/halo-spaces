@@ -1055,16 +1055,39 @@ def vm_theme(vm, values=None):
         vm_exec(vm, "reg", "add", THEME_KEY, "/v", n, "/t", "REG_DWORD", "/d", str(values[n]), "/f")
 
 
+def doppel_probe(env=None):
+    """Probeschalter HALO_DOPPEL_PROBE=1 (Plan Prüfzeit Nr. 11): ein von Hand gestarteter Lauf wartet nicht auf die
+    andere Plattform (Mac und Windows gleichzeitig). In der CI wirkt der Schalter nie (GITHUB_ACTIONS/GITHUB_RUN_ID)."""
+    env = os.environ if env is None else env
+    return env.get("HALO_DOPPEL_PROBE") == "1" and not env.get("GITHUB_ACTIONS") and not env.get("GITHUB_RUN_ID")
+
+
+def mac_lauf_sperrt(probe, sperre_da, sperre_zweck):
+    """Muss ein Mac-Lauf warten? Ohne Probe: sobald die VM-Sperre liegt. Mit Probe nicht, wenn sie zu einem Lauf in
+    der Windows-VM gehört (Zweck „lauf“); Wartung und alles andere sperren weiter."""
+    return bool(sperre_da) and not (probe and sperre_zweck == "lauf")
+
+
+def vm_lauf_sperrt(probe, mac_laeuft):
+    """Muss ein Lauf mit --vm wegen eines Test-Thunderbirds auf dem Mac warten? Nicht mit Probe."""
+    return bool(mac_laeuft) and not probe
+
+
 def wait_turn(mine):
-    """Wartet, bis kein Lauf der anderen Plattform mehr läuft (höchstens eine Stunde)."""
+    """Wartet, bis kein Lauf der anderen Plattform mehr läuft (höchstens eine Stunde). Mit HALO_DOPPEL_PROBE=1 (nur
+    von Hand, doppel_probe) entfällt das Warten auf die andere Plattform; die Sperre gegen Wartung bleibt."""
+    probe = doppel_probe()
+
     def busy():
-        if mine == "vm" and subprocess.run(["pgrep", "-f", "--", "-profile .*/halo-test-"], capture_output=True).returncode == 0:
+        if mine == "vm" and vm_lauf_sperrt(probe, subprocess.run(["pgrep", "-f", "--", "-profile .*/halo-test-"], capture_output=True).returncode == 0):
             if vmf:
                 vmf.lauf_warten_ende()  # wartet auf den Mac, nicht auf die Sperre: keine VM übernehmen
             return True  # Test-Thunderbird auf dem Mac
         # Lauf in der VM bzw. Wartung (vm_frisch.py); ein Lauf in der VM nimmt die Sperre dabei gleich atomar und
         # meldet sich als wartend (übernimmt dann die laufende VM, statt dass die Wartung sie herunterfährt)
-        return not vmf.lauf_lock_nehmen() if mine == "vm" else vmf.lock_pid() is not None
+        if mine == "vm":
+            return not vmf.lauf_lock_nehmen()
+        return mac_lauf_sperrt(probe, vmf.lock_pid() is not None, vmf.lock_zweck())
     end, said = time.time() + 3600, False
     while busy():
         if time.time() > end:
@@ -1563,6 +1586,46 @@ MESSAGE_JS = r"""
   }
   const a3 = await toMail(); a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount >= 1, "Ordner Lesen angezeigt", 6000); await ruhig(800);
   a3.threadTree.selectedIndex = 0; await bis(() => (a3.messageBrowser?.contentDocument?.getElementById("expandedsubjectBox")?.textContent || "").trim() && a3.messageBrowser.contentDocument.getElementById("messagepane")?.contentDocument?.body?.textContent, "Testmail geladen", 6000); await ruhig(2000);"""
+
+
+# Kreis unter der Maus gegen das Symbol messen (Prüfung „Knöpfe: Kreis … mittig auf dem Symbol“): kreis(win, kapsel,
+# symbol, sperren) liefert je Zustand (maus, gedrueckt) die Abstände Kreis-Oberkante → Glyphe (oben) und Glyphe →
+# Kreis-Unterkante (unten) sowie Mitte Kreis minus Mitte Glyphe (mitte), in px. Bilder im Maßstab 4: der Kreis ist, was
+# sich gegenüber der Ruhe ändert (Fläche, Lichtkante, Schatten), solange das Symbol unsichtbar ist; die Glyphe, was das
+# Symbol in Ruhe malt. Das Symbol blendet ein Stilblatt des Autors aus (ein Agent-Stilblatt ließ sich nicht wieder entfernen)
+KREIS_JS = r"""
+  const kreisK = 4;
+  const kreisBild = async (win, R) => { const bm = await win.browsingContext.currentWindowGlobal.drawSnapshot(new win.DOMRect(R.left, R.top, R.width, R.height), kreisK, "white");
+    const cv = win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+    const c = cv.getContext("2d"); c.drawImage(bm, 0, 0); return { w: cv.width, h: cv.height, d: c.getImageData(0, 0, cv.width, cv.height).data }; };
+  const kreisDiff = (a, b, x, y) => { const i = (y * a.w + x) * 4; return Math.abs(a.d[i] - b.d[i]) + Math.abs(a.d[i + 1] - b.d[i + 1]) + Math.abs(a.d[i + 2] - b.d[i + 2]); };
+  const kreisCss = "data:text/css," + encodeURIComponent("#unifiedToolbarContent .button-icon, #composeToolbar2 .toolbarbutton-icon, #spacesPinnedButton .toolbarbutton-icon, "
+    + "#mcListHeader .mc-lh-tools > button::before { opacity: 0 !important; } * { transition: none !important; }");
+  const kreis = async (win, kapsel, symbol, sperren) => {
+    const wu = win.windowUtils, k = kapsel.getBoundingClientRect(), s = symbol.getBoundingClientRect();
+    const R = { left: s.left - 4, top: k.top - 6, width: s.width + 8, height: k.height + 12 };
+    const lock = async (cls, on) => { for (const e of sperren) for (const c of cls) on ? InspectorUtils.addPseudoClassLock(e, c) : InspectorUtils.removePseudoClassLock(e, c); await ruhig(250); };
+    const ruhe = await kreisBild(win, R);
+    wu.loadSheetUsingURIString(kreisCss, wu.AUTHOR_SHEET); await ruhig(250);
+    const out = {};
+    try {
+      const leer = await kreisBild(win, R);
+      // Glyphe: Zeilen, in denen das Symbol deutlich malt
+      const zeilen = [];
+      for (let y = 0; y < ruhe.h; y++) for (let x = 0; x < ruhe.w; x++) if (kreisDiff(ruhe, leer, x, y) >= 60) { zeilen.push(y); break; }
+      if (!zeilen.length) return { keinSymbol: true };
+      const g0 = zeilen[0] / kreisK, g1 = (zeilen[zeilen.length - 1] + 1) / kreisK;
+      const cx = Math.round((s.left + s.width / 2 - R.left) * kreisK);
+      for (const [st, cls] of [["maus", [":hover"]], ["gedrueckt", [":hover", ":active"]]]) {
+        await lock(cls, true); const bild = await kreisBild(win, R); await lock(cls, false);
+        // Kreis: senkrecht durch die Mitte des Symbols, alles sichtbar Veränderte (auch der feine Schatten)
+        const ys = []; for (let y = 0; y < bild.h; y++) if (kreisDiff(bild, leer, cx, y) >= 12) ys.push(y);
+        if (!ys.length) { out[st] = { keinKreis: true }; continue; }
+        const k0 = ys[0] / kreisK, k1 = (ys[ys.length - 1] + 1) / kreisK, r2 = v => Math.round(v * 100) / 100;
+        out[st] = { oben: r2(g0 - k0), unten: r2(k1 - g1), mitte: r2((k0 + k1) / 2 - (g0 + g1) / 2), kreis: [r2(k0 - 6), r2(k1 - 6)], glyphe: [r2(g0 - 6), r2(g1 - 6)] };
+      }
+    } finally { wu.removeSheetUsingURIString(kreisCss, wu.AUTHOR_SHEET); await ruhig(250); }
+    return out; };"""
 
 
 # Verfassen-Fenster mit einer reinen Test-Identität (example.invalid, kein Server)
@@ -3337,6 +3400,114 @@ def reading_checks(m, results):
         return ok, str(res)
     check("Mail: F8 bzw. Ansicht > Layout > Nachrichtenvorschau klappt die Leseansicht zu, die Mailliste nimmt die ganze Breite, erneut F8 bringt sie in alter Breite zurück (GitHub #81)", message_pane_toggle, results)
 
+    def space_key():
+        # Leertaste in der Mailliste wie in Apple Mail: bei ausgeblendeter Leseansicht (F8) blendet der erste Druck sie ein
+        # und zeigt die markierte Mail; bei offener Leseansicht blättert jeder Druck genau eine sichtbare Höhe; am Ende
+        # öffnet der nächste Druck die nächste neuere Mail (nicht „nächste ungelesene“), gleich in welcher Sortierrichtung.
+        # Umschalt+Leertaste blättert zurück; im Suchfeld bleibt die Leertaste ein Leerzeichen
+        res = m.js(READING_JS + r"""
+          if (!root.containsChildNamed("Leertaste")) { root.createSubfolder("Leertaste", null); await bis(() => root.containsChildNamed("Leertaste"), "Ordner Leertaste", 4000); }
+          const lt = root.getChildNamed("Leertaste");
+          const longBody = Array.from({ length: 400 }, (_, k) => `Zeile ${k + 1} der langen Testnachricht.`).join("\r\n");
+          const day = n => new Date(Date.now() - n * 86400000);
+          const mails = [["eins", "Eins", 5], ["zwei", "Zwei", 4], ["lang", "Lang", 3], ["drei", "Drei", 2], ["vier", "Vier", 1]]
+            .map(([id, s, n]) => ({ id: "halo-leer-" + id, subject: "Halo Leer " + s, date: day(n), ...(s == "Lang" ? { body: longBody } : {}) }));
+          if (!lt.getTotalMessages(false)) {
+            const lf = lt.QueryInterface(Ci.nsIMsgLocalMailFolder);
+            for (const o of mails) lf.addMessage(raw(o));
+            await bis(() => lt.getTotalMessages(false) >= mails.length, "Testmails gespeichert", 5000);
+          }
+          if (a3.gFolder?.URI != lt.URI) { a3.displayFolder(lt.URI); await bis(() => a3.gFolder?.URI == lt.URI && a3.gDBView?.rowCount >= 5, "Ordner Leertaste", 6000); }
+          // alle gelesen außer „Eins“ (älteste): Thunderbirds „nächste ungelesene“ führte dorthin statt zur nächsten neueren
+          const unreadOnly = () => { lt.markAllMessagesRead(null); for (const h of lt.messages) if (h.subject.includes("Eins")) h.markRead(false); };
+          unreadOnly();
+          const v = () => a3.gDBView, subj = k => (v().getMsgHdrAt(k)?.mime2DecodedSubject || "").replace("Halo Leer ", "");
+          const idx = s => { for (let k = 0; k < v().rowCount; k++) if (subj(k) == s) return k; return -1; };
+          const sel = () => a3.threadTree.selectedIndex < 0 ? "" : subj(a3.threadTree.selectedIndex);
+          const head = () => ((md().getElementById("expandedsubjectBox")?.textContent || "").match(/Halo Leer (\w+)/) || [])[1] || "";
+          const mpb = () => a3.messageBrowser.contentWindow.getMessagePaneBrowser(), mw = () => mpb().contentWindow;
+          const shown = s => head() == s && mw()?.document?.body?.textContent?.length > 0;
+          const choose = async s => { a3.threadTree.selectedIndex = idx(s); if (!await until(() => shown(s), 6000)) throw new Error(`Mail ${s} nicht angezeigt: Kopf „${md().getElementById("expandedsubjectBox")?.textContent}“, Text ${mw()?.document?.body?.textContent?.length}, Auswahl ${sel()}`); unreadOnly(); a3.threadTree.focus(); await ruhig(300); };
+          const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+          tip.beginInputTransactionForTests(w);
+          const K = (key, code, keyCode) => new w.KeyboardEvent("", { key, code, keyCode });
+          const SPACE = K(" ", "Space", 32), SHIFT = K("Shift", "ShiftLeft", 16);
+          const space = async (shift = false) => { if (shift) tip.keydown(SHIFT); tip.keydown(SPACE); tip.keyup(SPACE); if (shift) tip.keyup(SHIFT); await ruhig(250); };
+          const y = () => Math.round(mw()?.scrollY ?? -1);
+          // Beleg der Ursache: läuft die Taste bis zu Thunderbirds cmd_space?
+          const calls = []; const origDo = w.goDoCommand;
+          w.goDoCommand = function (c, ...a) { if (c == "cmd_space" || c == "cmd_nextUnreadMsg") calls.push(c); return origDo.call(this, c, ...a); };
+          const out = { remote: mpb().isRemoteBrowser };
+          // ohne Rückfrage „weiter zum nächsten Ordner?“ (Thunderbirds nächste ungelesene am Ordnerende)
+          Services.prefs.setIntPref("mailnews.nav_crosses_folders", 2);
+          try {
+            a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.descending);
+            if (!a3.paneLayout?.messagePaneVisible) { w.goDoCommand("cmd_toggleMessagePane"); await bis(() => a3.paneLayout?.messagePaneVisible, "Leseansicht an", 3000); }
+            // 2) blättern: genau eine sichtbare Höhe je Druck
+            await choose("Lang");
+            mw().scrollTo(0, 0); await ruhig(200);
+            out.h = Math.round(mw().innerHeight); out.max = Math.round(mw().scrollMaxY);
+            out.focus = Services.focus.focusedElement?.closest?.("#threadTree")?.id || Services.focus.focusedElement?.localName;
+            const ys = [y()];
+            await space(); await until(() => y() != ys[0], 1500); ys.push(y());
+            await space(); await until(() => y() != ys[1], 1500); ys.push(y());
+            out.ys = ys; out.selNachBlaettern = sel(); out.calls = [...calls];
+            // Umschalt+Leertaste blättert genau eine sichtbare Höhe zurück (die ESR 153 verlor die Umschalttaste und
+            // blätterte vorwärts: 1452 → 2140 im Linux-Lauf 48218703669)
+            await space(true); await until(() => y() != ys[2], 1500); out.shiftY = y();
+            // 3) am Ende: nächste neuere Mail (absteigend sortiert: eine Zeile höher)
+            mw().scrollTo(0, mw().scrollMaxY); await ruhig(200); out.endeY = [y(), Math.round(mw().scrollMaxY)];
+            await space(); await until(() => sel() != "Lang", 2000); out.abwaerts = sel();
+            await until(() => shown(out.abwaerts), 4000); out.abwaertsKopf = head();
+            // aufsteigend sortiert: die neuere steht eine Zeile tiefer
+            a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.ascending); await ruhig(300);
+            await choose("Drei"); mw().scrollTo(0, mw().scrollMaxY); await ruhig(200);
+            await space(); await until(() => sel() != "Drei", 2000); out.aufwaerts = sel();
+            // nach Betreff sortiert (weder auf- noch absteigend nach Datum): trotzdem die zeitlich nächste
+            a3.gViewWrapper.sort(Ci.nsMsgViewSortType.bySubject, Ci.nsMsgViewSortOrder.ascending); await ruhig(300);
+            await choose("Eins"); mw().scrollTo(0, mw().scrollMaxY); await ruhig(200);
+            await space(); await until(() => sel() != "Eins", 2000); out.betreff = sel();
+            // neueste Mail am Ende: nichts weiter
+            await choose("Vier"); mw().scrollTo(0, mw().scrollMaxY); await ruhig(200);
+            await space(); await ruhig(300); out.neueste = sel();
+            a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.descending); await ruhig(300);
+            // 1) Leseansicht ausgeblendet: erster Druck blendet sie ein und zeigt die markierte Mail
+            await choose("Lang");
+            w.goDoCommand("cmd_toggleMessagePane"); await bis(() => !a3.paneLayout?.messagePaneVisible, "Leseansicht aus", 3000);
+            a3.threadTree.selectedIndex = idx("Zwei"); a3.threadTree.focus(); await ruhig(300);
+            out.ausVorher = [a3.paneLayout?.messagePaneVisible, head()];
+            await space(); await until(() => a3.paneLayout?.messagePaneVisible && shown("Zwei"), 3000);
+            out.ausNachher = [a3.paneLayout?.messagePaneVisible, head(), sel(), Math.round(mpb().getBoundingClientRect().width)];
+            // Suchfeld (der Schnellfilter ist mit halo.spaces ausgeblendet): Leertaste bleibt ein Leerzeichen
+            // (nur die Leertaste: Buchstaben wirkten in der Liste als Kürzel, etwa A = Archivieren)
+            const bar = d.querySelector("global-search-bar"), inp = bar?.shadowRoot?.querySelector("input");
+            const inField = () => !!inp && bar.shadowRoot.activeElement == inp;
+            if (inp) { inp.focus(); await until(inField, 1000); }
+            if (inField()) {
+              inp.value = ""; await space();
+              out.filter = [inp.value, a3.paneLayout?.messagePaneVisible, sel()];
+              inp.value = ""; inp.dispatchEvent(new w.Event("input", { bubbles: true, composed: true })); await ruhig(300);
+            } else out.filter = "kein Suchfeld: " + (Services.focus.focusedElement?.localName || "-");
+            a3.threadTree.focus(); await ruhig(200);
+          } finally {
+            w.goDoCommand = origDo; Services.prefs.clearUserPref("mailnews.nav_crosses_folders");
+            if (!a3.paneLayout?.messagePaneVisible) { w.goDoCommand("cmd_toggleMessagePane"); await until(() => a3.paneLayout?.messagePaneVisible, 3000); }
+            a3.gViewWrapper.sort(Ci.nsMsgViewSortType.byDate, Ci.nsMsgViewSortOrder.descending); await ruhig(200);
+          }
+          out.allCalls = calls;
+          return out;""")
+        ys = res.get("ys") or [0, 0, 0]
+        h = res.get("h") or 0
+        ok = (res.get("max", 0) > 3 * h > 0 and ys[0] == 0 and abs(ys[1] - h) <= 1 and abs(ys[2] - 2 * h) <= 1
+              and res.get("selNachBlaettern") == "Lang" and abs(res.get("shiftY", -1) - (ys[2] - h)) <= 1
+              and res.get("abwaerts") == "Drei" and res.get("abwaertsKopf") == "Drei" and res.get("aufwaerts") == "Vier"
+              and res.get("betreff") == "Zwei" and res.get("neueste") == "Vier"
+              and res.get("ausVorher", [None])[0] is False and (res.get("ausNachher") or [None])[:3] == [True, "Zwei", "Zwei"]
+              and (res.get("ausNachher") or [0, 0, 0, 0])[3] > 100
+              and (res.get("filter") or [""])[:2] == [" ", True])
+        return ok, str(res)
+    check("Mail: Leertaste in der Mailliste blendet die ausgeblendete Leseansicht ein, blättert je Druck eine sichtbare Höhe und springt am Ende zur nächsten neueren Mail (nicht zur nächsten ungelesenen), gleich wie sortiert", space_key, results)
+
     def menu_text_column():
         # Eine Textspalte in allen Menüs: „Save All“ der Anhänge und das Kontextmenü eines Anhangs hielten eine leere
         # Symbolspalte frei (Text rund 22 px weiter rechts), im Kontextmenü der Mailliste standen nur „Ignore Thread“ und
@@ -3610,6 +3781,14 @@ def reading_checks(m, results):
                 out.installiert = !!a;
                 if (a) await a.uninstall();
                 try { panel.hidePopup(); } catch {}
+                // Hinweis „installiert“ (Thunderbird legt ihn nach der Installation verzögert an, global für alle Tabs) mit
+                // abräumen: sonst blieb das Puzzle-Symbol in jedem Tab mit Browser stehen und verschwand beim Wechsel in
+                // Kalender/Aufgaben erst nach dem ersten Bild – die Prüfung „Bereichs- und Mailwechsel: ab dem ersten
+                // Bild …“ fand es dort (CI Mac 9.12.2026 Lauf 48222439256, lokal belegt: addon-installed, Browser des
+                // geschlossenen Tabs)
+                const PN = w.PopupNotifications, hinweise = () => PN._getNotificationsForBrowser(null).filter(n => n.id.startsWith("addon-"));
+                if (out.ende == "installiert") await until(() => hinweise().some(n => n.id == "addon-installed"), 3000);
+                for (const n of hinweise()) PN.remove(n);
                 Services.perms.removeFromPrincipal(principal, "install");
                 for (const p of popups()) p.close();
                 for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
@@ -3897,6 +4076,83 @@ def reading_checks(m, results):
               and res.get("flash", {}).get("early") is False and res["flash"].get("single", 9999) <= 600)
         return ok, f"{res}"
     check("Leseansicht: ganze Konversation (auch eigene Antwort aus „Gesendet“) als Karten, neueste oben, Karten auf grauem Grund, auch für zugeklappte Fäden (Antworten/Weiterleiten der Toolbar aktiv, auf die neueste bzw. angeklickte Mail, Rahmen folgt dem Klick), Kapsel je Karte; abschaltbar", conversation, results)
+
+    def conversation_context_menu():
+        # Kontextmenü einer zugeklappten Konversation (Board: dort fehlten Reply, Forward, Edit As New Message, Redirect –
+        # Thunderbird zeigt sie nur bei genau einer gewählten Mail, beim Faden zählen alle seine Mails): wie bei einer
+        # einzelnen Mail sichtbar und ausführbar, wirken wie Apple Mail auf die neueste Mail der Konversation; auch beim
+        # Rechtsklick auf eine nicht gewählte Konversation (umgelenkte Auswahl) ihre neueste Mail, nicht die der Leseansicht
+        res = m.js(r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const acc = MailServices.accounts.findAccountForServer(MailServices.accounts.localFoldersServer);
+          if (!acc.identities.length) { const id = MailServices.accounts.createIdentity(); id.fullName = "Halo Test"; id.email = "halo@example.invalid"; acc.addIdentity(id); }
+          const root = MailServices.accounts.localFoldersServer.rootFolder;
+          if (!root.containsChildNamed("KonvKontext")) root.createSubfolder("KonvKontext", null);
+          const ordner = root.getChildNamed("KonvKontext"); await ruhig(500);
+          const mail = (from, subject, id, refs, minutesAgo) => unescape(encodeURIComponent([`From: ${from}`, "To: Halo Test <halo@example.invalid>", `Subject: ${subject}`,
+            `Date: ${new Date(Date.now() - minutesAgo * 60000).toUTCString().replace("GMT", "+0000")}`, `Message-ID: <${id}@example.invalid>`,
+            ...(refs ? [`In-Reply-To: <${refs}@example.invalid>`, `References: <${refs}@example.invalid>`] : []),
+            "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "", "Text.", ""].join("\r\n")));
+          if (!ordner.getTotalMessages(false)) {
+            const lf = ordner.QueryInterface(Ci.nsIMsgLocalMailFolder);
+            lf.addMessage(mail("Ben Muster <ben@example.invalid>", "Halo Kontext", "halo-kk-1", null, 90));
+            lf.addMessage(mail("Carla Probe <carla@example.invalid>", "Re: Halo Kontext", "halo-kk-2", "halo-kk-1", 30));
+            lf.addMessage(mail("Dora Test <dora@example.invalid>", "Halo Einzeln", "halo-kk-3", null, 10));
+            await bis(() => ordner.getTotalMessages(false) >= 3, "Testmails gespeichert", 5000);
+          }
+          const a3 = await toMail(); a3.displayFolder(ordner.URI);
+          await bis(() => a3.gFolder?.URI == ordner.URI && a3.gDBView?.rowCount >= 2, "Ordner KonvKontext", 6000); await ruhig(600);
+          a3.gViewWrapper.showThreaded = true; await ruhig(400);
+          a3.threadTree.selectedIndex = -1; await ruhig(300); a3.goDoCommand?.("cmd_collapseAllThreads"); await ruhig(500);
+          const ad = a3.document, P = ad.getElementById("mailContext");
+          const rowOf = id => [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId == id);
+          const rightClick = async index => {
+            a3.threadTree.scrollToIndex?.(index); await ruhig(200);
+            const row = a3.threadTree.getRowAtIndex(index);
+            if (!row) return "keine Zeile";
+            const r = row.getBoundingClientRect(), x = r.left + Math.min(r.width / 2, 40), y = r.top + r.height / 2;
+            for (const [type, buttons] of [["mousedown", 2], ["contextmenu", 2], ["mouseup", 0]])
+              row.dispatchEvent(new a3.MouseEvent(type, { bubbles: true, cancelable: true, composed: true, view: a3, button: 2, buttons,
+                clientX: x, clientY: y, screenX: a3.mozInnerScreenX + x, screenY: a3.mozInnerScreenY + y }));
+            return await until(() => P.state == "open" && "open", 4000) || P.state;
+          };
+          const IDS = ["mailContext-replySender", "mailContext-replyAll", "mailContext-forward", "mailContext-forwardAsAttachment", "mailContext-editAsNew", "mailContext-redirect"];
+          const T = Ci.nsIMsgCompType;
+          const fwdType = Services.prefs.getIntPref("mail.forward_message_mode", 2) == 0 ? T.ForwardAsAttachment : T.ForwardInline;
+          const WANT = [T.ReplyToSender, T.ReplyAll, fwdType, T.ForwardAsAttachment, T.EditAsNew, T.Redirect];
+          const shown = el => !!el && !el.hidden && !el.disabled && el.getClientRects().length > 0 && el.getBoundingClientRect().height > 0;
+          const compose = w.ComposeMessage;
+          const runAll = async index => {
+            const out = { state: [], visible: [], ran: [] };
+            for (const [n, id] of IDS.entries()) {
+              out.state.push(await rightClick(index));
+              const el = ad.getElementById(id);
+              out.visible.push(shown(el));
+              let got = null;
+              w.ComposeMessage = (type, format, f, uris) => { got = [type, uris?.[0]]; };
+              try {
+                if (shown(el)) { el.click(); await ruhig(300); }
+              } finally { w.ComposeMessage = compose; if (P.state != "closed") { P.hidePopup(); } await ruhig(300); }
+              out.ran.push(got ? [got[0] == WANT[n], MailServices.messageServiceFromURI(got[1]).messageURIToMsgHdr(got[1])?.messageId.split("@")[0]] : null);
+            }
+            return out;
+          };
+          const res = {};
+          // 1. zugeklappte Konversation gewählt, Rechtsklick auf sie
+          a3.threadTree.selectedIndex = rowOf("halo-kk-1@example.invalid"); await ruhig(800);
+          res.selected = { numSelected: a3.gDBView.numSelected, ...(await runAll(rowOf("halo-kk-1@example.invalid"))) };
+          // 2. Einzelmail gewählt, Rechtsklick auf die (nicht gewählte) Konversation
+          a3.threadTree.selectedIndex = rowOf("halo-kk-3@example.invalid"); await ruhig(800);
+          res.other = await runAll(rowOf("halo-kk-1@example.invalid"));
+          res.after = a3.gDBView.hdrForFirstSelectedMessage?.messageId.split("@")[0];
+          a3.threadTree.selectedIndex = -1; await ruhig(300);
+          return res;""")
+        want = [[True, "halo-kk-2"]] * 6
+        sel, oth = res.get("selected") or {}, res.get("other") or {}
+        ok = (sel.get("numSelected") == 2 and sel.get("visible") == [True] * 6 and sel.get("ran") == want
+              and oth.get("visible") == [True] * 6 and oth.get("ran") == want and res.get("after") == "halo-kk-3")
+        return ok, f"{res}"
+    check("Kontextmenü Mailliste: zugeklappte Konversation mit Reply, Reply All, Forward, Forward as Attachment, Edit As New Message und Redirect (sichtbar, ausführbar, auf die neueste Mail, auch per Rechtsklick auf eine nicht gewählte Konversation)", conversation_context_menu, results)
 
     def conversation_folder_switch():
         # Ordnerwechsel ohne neue Auswahl: Thunderbird leert die Leseansicht (messagePane.clearAll) – die Karten der
@@ -4429,8 +4685,12 @@ def reading_checks(m, results):
     check("Mail: Antwort in eine ältere Konversation rückt bei Sortierung nach Stern sofort nach oben (All Inboxes und Posteingang), Auswahl und Nebensortierung bleiben", all_inboxes_arrival, results)
 
     def conversation_right_mail():
-        # GitHub #60: die Karten zeigen die gewählte Mail – auch wenn sie in einer langen Konversation weiter unten
-        # liegt und die Karten darüber erst nach dem Hinscrollen fertig laden (wachsen)
+        # GitHub #60: die Karten zeigen die Konversation der gewählten Mail (sie ist darin markiert), auch wenn sie in
+        # einer langen Konversation weiter unten liegt. Beim Öffnen steht die Ansicht trotzdem oben bei der obersten
+        # Mail, Maintainer 10.12.2026: „beim öffnen einer konversation soll immer die oberste mail innerhalb der
+        # konversation angezeigt werden, unabhängig davon in welchem folder (inbox, sent items, etc.) diese sich
+        # befindet.“ (vorher sprang die Ansicht zur gewählten Mail, etwa der im Posteingang unter eigenen Antworten
+        # aus Gesendet). Karten, die nachladen (wachsen), verschieben die Ansicht nicht
         res = m.js(r"""
           const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
           const root = MailServices.accounts.localFoldersServer.rootFolder;
@@ -4449,7 +4709,7 @@ def reading_checks(m, results):
           }
           const a3 = await toMail(); a3.displayFolder(f.URI); await bis(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount >= 1, "Ordner KonvRichtig", 6000); await ruhig(900);
           a3.gViewWrapper.showThreaded = true; await ruhig(500); a3.goDoCommand?.("cmd_expandAllThreads"); await ruhig(500);
-          // welche Karte steht nach dem Laden oben in der Ansicht (und ist die gewählte ganz zu sehen)
+          // welche Karte steht nach dem Laden oben in der Ansicht, welche ist gewählt
           const pick = async id => {
             a3.threadTree.selectedIndex = [...Array(a3.gDBView.rowCount).keys()].find(k => a3.gDBView.getMsgHdrAt(k)?.messageId.startsWith(id)) ?? -1;
             const box = await until(() => a3.document.getElementById("mcConversation"), 6000);
@@ -4460,32 +4720,37 @@ def reading_checks(m, results):
             const cards = [...box.querySelectorAll(".mc-conv-card")];
             const atTop = cards.find(c => { const r = c.getBoundingClientRect(); return r.bottom > top + 40; });
             const sel = cards.find(c => c.classList.contains("mc-selected"));
-            return { id, sel: sel?.dataset.messageId.split("@")[0], top: atTop?.dataset.messageId.split("@")[0], off: sel ? Math.round(sel.getBoundingClientRect().top - top) : null };
+            return { id, sel: sel?.dataset.messageId.split("@")[0], top: atTop?.dataset.messageId.split("@")[0], scroll: box.scrollTop,
+              n: cards.length, fremd: cards.filter(c => !c.dataset.messageId.startsWith("halo-richtig-")).length };
           };
           const out = { pick: [] };
           for (const id of ["halo-richtig-1", "halo-richtig-4", "halo-richtig-2", "halo-richtig-3"]) out.pick.push(await pick(id));
           // selbst gescrollt: die Ansicht bleibt dort, die gewählte Karte holt sie nicht zurück
           const box = a3.document.getElementById("mcConversation");
-          if (box) { box.scrollTop = 0; await ruhig(800); out.user = box.scrollTop; }
-          // ebenso, wenn gerade dann noch eine Karte fertig lädt (wächst), bevor das nächste Bild kommt: vorher galt
-          // das Scrollen des Nutzers als Wachsen, die Ansicht sprang zur gewählten Karte zurück (unter Linux ESR in
-          // der CI rot, user 1432; am Mac wachsen die Karten bis 535 ms nach der Auswahl, auf langsamen Rechnern später)
+          if (box) { box.scrollTop = 600; const want = box.scrollTop; await ruhig(800); out.user = { want, after: box.scrollTop }; }
+          // ebenso, wenn gerade dann noch eine Karte fertig lädt (wächst): die Ansicht bleibt oben bzw. dort, wohin der
+          // Nutzer gescrollt hat (am Mac wachsen die Karten bis 535 ms nach der Auswahl, auf langsamen Rechnern später)
           const again = await pick("halo-richtig-2");
           const box2 = a3.document.getElementById("mcConversation");
           const late = box2 && [...box2.querySelectorAll(".mc-conv-browser")].at(-1);
           if (late && again.sel == "halo-richtig-2") {
-            const pinned = box2.scrollTop;
-            late.style.height = `${parseFloat(late.style.height) + 60}px`; box2.scrollTop = 0;
-            await ruhig(800); out.userLoading = { pinned, after: box2.scrollTop };
+            late.style.height = `${parseFloat(late.style.height) + 60}px`;
+            await ruhig(800); const open = box2.scrollTop;
+            box2.scrollTop = 500; const want = box2.scrollTop;
+            late.style.height = `${parseFloat(late.style.height) + 60}px`;
+            await ruhig(800); out.userLoading = { open, want, after: box2.scrollTop };
           }
           a3.threadTree.selectedIndex = -1; await ruhig(300);
           return out;""")
         p = res.get("pick") or []
         ul = res.get("userLoading") or {}
-        ok = (len(p) == 4 and all(x.get("sel") == x["id"] and x.get("top") == x["id"] and x.get("off") is not None and -40 <= x["off"] <= 120 for x in p)
-              and res.get("user") == 0 and (ul.get("pinned") or 0) > 500 and ul.get("after") == 0)
+        u = res.get("user") or {}
+        ok = (len(p) == 4 and all(x.get("sel") == x["id"] and x.get("top") == "halo-richtig-4" and x.get("scroll", 99) <= 2
+                                  and x.get("n") == 4 and x.get("fremd") == 0 for x in p)
+              and (u.get("want") or 0) > 300 and abs(u.get("after", 0) - u["want"]) <= 2
+              and ul.get("open", 99) <= 2 and (ul.get("want") or 0) > 300 and abs(ul.get("after", 0) - ul["want"]) <= 2)
         return ok, f"{res}"
-    check("Leseansicht: Konversation zeigt immer die gewählte Mail (GitHub #60)", conversation_right_mail, results)
+    check("Leseansicht: Konversation zeigt die gewählte Mail, beim Öffnen oben die oberste Mail (GitHub #60)", conversation_right_mail, results)
 
     def conversation_tb_view_off():
         # Thunderbird (ab 15x) hat eine eigene Konversationsansicht hinter mail.thread.conversation.enabled
@@ -6330,7 +6595,30 @@ def compose_checks(m, results):
               const v = (m[1] || m[2]).split(/[ ,/]+/).filter(Boolean).slice(0, 3).map(Number).map(x => m[1] ? x / 255 : x);
               return Math.max(...v) - Math.min(...v) > 0.15; });
             out.lit = [...tb.children].filter(b => vis(b) && csOf(b).backgroundImage.match(/^radial-gradient.*linear-gradient/) != null && bunt(csOf(b).backgroundImage)).map(b => b.id);
-            return out; });""")
+            // eingeschaltet sieht aus wie ausgeschaltet (Maintainer 8.12.2026): „Aa“ und Signieren gleich, das Schloss
+            // wechselt nur die Form (offen → zu) in derselben Farbe, ohne Tönung; Zustand nur über das Attribut setzen
+            const icon = b => b.querySelector(".toolbarbutton-icon");
+            const state = b => { const s = csOf(b), i = icon(b) && csOf(icon(b));
+              return { bg: s.backgroundColor, img: s.backgroundImage, sh: s.boxShadow, color: s.color, fill: i?.fill, stroke: i?.stroke, lsi: s.listStyleImage }; };
+            out.toggles = {};
+            for (const id of ["mcFormatToggle", "button-encryption", "button-signing"]) { const b = cd.getElementById(id); if (!b || !vis(b)) continue;
+              const had = b.getAttribute("checked"); b.removeAttribute("checked"); await pause(150); const aus = state(b);
+              b.setAttribute("checked", "true"); await pause(150); const ein = state(b);
+              had == null ? b.removeAttribute("checked") : b.setAttribute("checked", had); await pause(100);
+              out.toggles[id] = { aus, ein }; }
+            if (__SHOT__) { const r = tb.getBoundingClientRect(), shots = {};
+              const take = async () => { await pause(150); const bm = await cw.browsingContext.currentWindowGlobal.drawSnapshot(new cw.DOMRect(r.left, r.top - 2, r.width, r.height + 8), 2, "white");
+                const cv = cd.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+                cv.getContext("2d").drawImage(bm, 0, 0); return cv.toDataURL("image/png").split(",")[1]; };
+              const set = (id, on) => { const b = cd.getElementById(id); if (b) on ? b.setAttribute("checked", "true") : b.removeAttribute("checked"); };
+              const keep = ["mcFormatToggle", "button-encryption"].map(id => [id, cd.getElementById(id)?.getAttribute("checked")]);
+              set("mcFormatToggle", false); set("button-encryption", false); shots.aus = await take();
+              set("mcFormatToggle", true); shots["aa-ein"] = await take(); set("mcFormatToggle", false);
+              set("button-encryption", true); shots["schloss-ein"] = await take();
+              for (const [id, v] of keep) { const b = cd.getElementById(id); if (b) v == null ? b.removeAttribute("checked") : b.setAttribute("checked", v); }
+              out.shots = shots; out.dark = cw.matchMedia("(prefers-color-scheme: dark)").matches; }
+            return out; });""".replace("__SHOT__", "true" if os.environ.get("HALO_SHOTS") else "false"))
+        save_shots(res.pop("shots", None), "kapseln-verfassen", res.get("dark"))
         sd, pl = res.get("send") or {}, res.get("pill") or {}
         send_ok = (bool(sd) and same_color(sd["ready"]["bg"], res["accent"]) and (sd["ready"]["img"].startswith("radial-gradient") and "linear-gradient" in sd["ready"]["img"]) and "inset" in sd["ready"]["sh"]
                    and [sd["ready"]["w"], sd["ready"]["h"], sd["ready"]["r"]] == [38, 38, "50%"]
@@ -6341,7 +6629,9 @@ def compose_checks(m, results):
         hd, pd, rd = pl.get("hoverDot") or {}, pl.get("pressDot") or {}, pl.get("readyDot") or {}
         circle = lambda o: o.get("w") == "32px" and o.get("h") == "32px" and o.get("r") in ("50%", "16px")
         # (Kapsel plastisch: helle Fläche als Verlauf, Kante innen an den Enden, Schatten; 17.11.2026)
-        pill_ok = (bool(pl) and pl["ready"]["img"].count("linear-gradient") >= 3 and pl["ready"]["sh"].count("inset") == 2
+        # (Kapseln C „Neu 2“ als ein Stück, 8.12.2026: Fläche zwei Verläufe, Kante rundum und Lichtlinie innen, zwei äußere Schatten)
+        pill_ok = (bool(pl) and pl["ready"]["img"].count("linear-gradient") == 2 and pl["ready"]["sh"].count("inset") == 2
+                   and len(re.findall(r"rgba?\(|color\(", pl["ready"]["sh"])) == 4
                    and pl["ready"]["h"] == 38 and pl["ready"]["w"] == 63 and rd.get("op") == "0"
                    and pl["hover"]["img"] == pl["ready"]["img"] and pl["hover"]["sh"] == pl["ready"]["sh"]
                    and pl["press"]["img"] == pl["ready"]["img"] and pl["press"]["sh"] == pl["ready"]["sh"]
@@ -6349,10 +6639,18 @@ def compose_checks(m, results):
                    and circle(pd) and same_color(pd["bg"], res["capPress"]) and "inset" in pd["sh"] and pd["sh"].count("rgba") == 1)
         sp = res.get("split") or {}
         split_ok = bool(sp) and sp["h"] == 38 and sp["w"] == 85 and sp.get("halves") == [44, 41] and circle(sp["dot"]) and sp["dot"]["op"] == "1" and "inset" in sp["dot"]["sh"]
-        ok = send_ok and pill_ok and split_ok and res.get("lit") == ["button-send"]
-        return ok, f"{res}"
+        tg = res.get("toggles") or {}
+        same_look = lambda t, keys: all(t["aus"][k] == t["ein"][k] for k in keys)
+        lock = tg.get("button-encryption")
+        toggle_ok = (set(tg) >= {"mcFormatToggle", "button-encryption"}
+                     and all(same_look(t, ("bg", "img", "sh", "color", "fill", "stroke")) for t in tg.values())
+                     and same_look(tg["mcFormatToggle"], ("lsi",)) and lock["aus"]["lsi"] != lock["ein"]["lsi"]
+                     and "lock-disabled" in lock["aus"]["lsi"] and "lock-disabled" not in lock["ein"]["lsi"])
+        ok = send_ok and pill_ok and split_ok and toggle_ok and res.get("lit") == ["button-send"]
+        return ok, f"schalter={toggle_ok} {res}"
     check("Knöpfe im Verfassen-Fenster: Senden einziger leuchtender Knopf (Systemfarbe mit Licht, 38 × 38 rund, Maus ohne Änderung, gedrückt dunkler ohne Licht), "
-          "Kapseln 38 px plastisch (einzeln 63 px, geteilt 85 px), unter der Maus Kreis 32 px mit Lichtkante, gedrückt ohne Kante", compose_family, results)
+          "Kapseln 38 px plastisch (einzeln 63 px, geteilt 85 px), unter der Maus Kreis 32 px mit Lichtkante, gedrückt ohne Kante; "
+          "„Aa“ und Signieren eingeschaltet unverändert, Schloss nur offen/zu in gleicher Farbe", compose_family, results)
 
 
 DIALOG_READING_JS = READING_JS + r"""
@@ -8155,6 +8453,114 @@ def folder_checks(m, results):
         ok = cache == [] and all(o and o.get("leer") == [] and (o.get("da") or [0, 0])[1] >= 8 for o in out)
         return ok, f"nicht geladen: {cache}; {out}"
     check("Bereiche-Leiste: das Symbol der Kachel steht beim Wechsel sofort da, auch beim ersten Wechsel und während der Bereich aufbaut", spaces_icon_delay, results)
+
+    def first_frame_icons():
+        # Bereichswechsel und Mailwechsel: vom ersten gezeichneten Bild an gilt die halo.spaces-Gestaltung – kein
+        # Thunderbird-Symbol, das danach verschwindet, sich dreht oder die Größe ändert (Maintainer 8.12.2026: beim Öffnen
+        # einer Kachel oder einer anderen Mail blitzen für weniger als eine Sekunde alte oder kleinere Symbole auf).
+        # Gemessen wird nach jedem gezeichneten Bild (MozAfterPaint) der Zustand aller sichtbaren Elemente mit Symbol
+        # (Bild, Maske, Hintergrund- oder Inhaltsbild, auch ::before/::after) im Hauptfenster und im gezeigten Dokument
+        # (Mailbereich, Mailansicht, Adressbuch, Einstellungen) und mit dem Endzustand verglichen: anders oder später weg
+        # ist rot, durch ein gleiches Element ersetzt nicht. Ursachen, die so gefunden wurden: der Pfeil der Kalenderliste
+        # drehte sich bei jedem Wechsel in Kalender und Aufgaben, die Mail-Knöpfe „Verschieben“/„Markieren“ standen bei
+        # Platzmangel im ersten Bild nach dem Wechsel in die Mail da, beim Öffnen der Einstellungen ihre Fußzeile
+        # (Kontoeinstellungen, Add-ons) und des Adressbuchs die Zeile „Collected Addresses“, beim Wechsel der Mail die
+        # Kopfzeile der Anhänge („Save All“), bevor eine einzelne oder gar keine Datei kam.
+        # 1280 px breit, damit in der Mail Pillen weichen; Tabs geschlossen, damit Einstellungen und Adressbuch neu laden
+        # (je Schritt ein eigener Aufruf: ein Skript darf höchstens 30 s laufen)
+        prep = m.js(READING_JS + r"""
+          w.__haloBlitzSize = [w.outerWidth, w.outerHeight];
+          for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+          await toMail(); await groesse(1280, 900);
+          let uid = 0; const ids = new WeakMap(), desc = new Map();
+          const nm = e => e ? e.localName + (e.id ? "#" + e.id : "") + (e.classList?.length ? "." + [...e.classList].slice(0, 2).join(".") : "") + (e.getAttribute?.("item-id") ? `[${e.getAttribute("item-id")}]` : "") : "";
+          const keyOf = el => { let k = ids.get(el); if (!k) { k = ++uid; ids.set(el, k); desc.set(k, nm(el.parentElement?.parentElement) + ">" + nm(el.parentElement) + ">" + nm(el)); } return k; };
+          const short = v => v.replace(/url\("?([^")]*)"?\)/g, (_, u) => u.split("/").at(-1).slice(0, 40)).slice(0, 90);
+          const docs = () => { const out = [["main", d]], info = tm.currentTabInfo, b = info?.browser;
+            if (info == tm.tabInfo[0]) { for (const x of [["3pane", tm.currentAbout3Pane], ["msg", tm.currentAboutMessage]]) if (x[1]) out.push([x[0], x[1].document]); }
+            else if (b?.contentDocument) out.push(["tab", b.contentDocument]);
+            return out; };
+          const snap = () => { const map = new Map();
+            for (const [lab, doc] of docs()) { const win = doc.defaultView; if (!win) continue;
+              const fe = win.browsingContext?.embedderElement; if (fe && !fe.checkVisibility?.()) continue;
+              const vw = win.innerWidth, vh = win.innerHeight;
+              for (const el of doc.querySelectorAll("*")) {
+                const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1 || r.right < 0 || r.bottom < 0 || r.left > vw || r.top > vh) continue;
+                // (der Ungelesen-Punkt der Mail weicht zu Recht: geöffnet ist sie gelesen)
+                if (el.classList.contains("read-status")) continue;
+                const cs = win.getComputedStyle(el), ic = [];
+                for (const p of ["list-style-image", "background-image", "mask-image", "content"]) { const v = cs.getPropertyValue(p); if (v.includes("url(")) ic.push(p[0] + ":" + short(v)); }
+                if (el.localName == "img" && el.getAttribute("src")) ic.push("src:" + short("url(" + el.getAttribute("src") + ")"));
+                for (const ps of ["::before", "::after"]) { const c = win.getComputedStyle(el, ps); if (c.content == "none" || c.content == "normal") continue;
+                  for (const p of ["background-image", "mask-image", "content"]) { const v = c.getPropertyValue(p); if (v.includes("url(")) ic.push(ps + p[0] + ":" + short(v)); } }
+                if (!ic.length || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+                map.set(keyOf(el), lab + " " + ic.join(" ") + " " + Math.round(r.width) + "x" + Math.round(r.height)); } }
+            return map; };
+          w.__haloBlitzPaints = 0;
+          w.__haloBlitzStep = async act => { const frames = []; let stop = false; const t0 = performance.now();
+            const onPaint = () => { if (!stop) frames.push([Math.round(performance.now() - t0), snap()]); };
+            w.addEventListener("MozAfterPaint", onPaint);
+            try { act(); await wait(700); } finally { stop = true; w.removeEventListener("MozAfterPaint", onPaint); }
+            await ruhig(1500); w.__haloBlitzPaints += frames.length;
+            const fin = snap(), finSet = new Set([...fin].map(([k, v]) => desc.get(k) + v)), seen = new Map();
+            for (const [t, mp] of frames) for (const [k, v] of mp) { const f = fin.get(k); if (f === v || (!f && finSet.has(desc.get(k) + v))) continue;
+              const s = (f ? "anders " : "weg ") + desc.get(k) + " :: " + v + (f ? " → " + f : ""); if (!seen.has(s)) seen.set(s, t); }
+            return [...seen].slice(0, 6).map(([s, t]) => `${t} ms ${s}`); };
+          a3.displayFolder(f.URI); await until(() => a3.gFolder?.URI == f.URI && a3.gDBView?.rowCount, 6000);
+          await d.getElementById("mailButton").click(); await ruhig(800);
+          return Math.min(a3.gDBView.rowCount, 8);""")
+        out = {}
+        tiles = ["calendarButton", "mailButton", "tasksButton", "mailButton", "addressBookButton", "settingsButton", "calendarButton", "mailButton"]
+        for i, tid in enumerate(tiles):
+            r = m.js(f'return await w.__haloBlitzStep(() => d.getElementById("{tid}").click());')
+            if r:
+                out[f"{i} {tid}"] = r
+        squeezed = m.js('return [...d.querySelectorAll("#unifiedToolbarContent > li[mc-squeezed][item-id]:not([hidden])")].map(li => li.getAttribute("item-id"));')
+        # Mailwechsel im Ordner Kopf (mit Anhängen, Einladung, langem Absender)
+        for k in range(prep or 0):
+            r = m.js(f"return await w.__haloBlitzStep(() => {{ tm.currentAbout3Pane.threadTree.selectedIndex = {k}; }});")
+            if r:
+                out[f"Mail {k}"] = r
+        # breites Fenster (1518 px): Adressbuch beim ersten Öffnen neu geladen – Thunderbird legt dort die Spalten in eigener
+        # Breite an, halo.spaces setzte die der Mail erst nach rund 250 ms (bei 1518 px gemessen: Kontaktliste 505 → 459 px,
+        # der Platzhalter des leeren Adressbuchs sprang mit); bei 1280 px fällt das nicht auf, beide Breiten sind dort gleich
+        # (Thunderbird merkt sich die Spalten des Adressbuchs: ohne gemerkte Breiten wie beim ersten Öffnen überhaupt bzw.
+        # nachdem eine andere Fenstergröße sie verändert hat)
+        m.js("""for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); await toMail(); await groesse(1518, 900);
+          for (const id of ["booksSplitter", "sharedSplitter"]) for (const a of ["width", "height"]) Services.xulStore.removeValue("about:addressbook", id, a);
+          return 1;""")
+        for i, tid in enumerate(["addressBookButton", "mailButton"]):
+            r = m.js(f'return await w.__haloBlitzStep(() => d.getElementById("{tid}").click());')
+            if r:
+                out[f"breit {i} {tid}"] = r
+        # Ordnerwechsel: erst eine Mail eines Verteilers (Hinweis über dem Kopf), dann ein anderer Ordner ohne Auswahl und dort
+        # die erste Mail – Thunderbird klappt beim Leeren nur seinen Kopf zu, der Hinweis der vorigen Mail stand bei der
+        # nächsten Auswahl im ersten Bild da, bis deren Kopf geladen war. Neben den Bildern (die das je nach Takt nicht
+        # immer fassen) auch der Zustand dazwischen: bei zugeklapptem Kopf kein sichtbarer Hinweis
+        stale = m.js(MESSAGE_JS + r"""
+          const ab = tm.currentAbout3Pane, md = ab.messageBrowser?.contentDocument;
+          const vorher = !!md?.getElementById("mcListBanner");
+          const kopf = MailServices.accounts.localFoldersServer.rootFolder.getChildNamed("Kopf");
+          ab.displayFolder(kopf.URI); await bis(() => ab.gFolder?.URI == kopf.URI && ab.gDBView?.rowCount, "Ordner Kopf", 6000);
+          // (Thunderbird stellt die zuletzt gewählte Mail des Ordners wieder her – ohne Auswahl wie nach einem ersten Besuch)
+          ab.threadTree.selectedIndex = -1; await bis(() => !ab.gDBView.numSelected, "Ordner Kopf ohne Auswahl", 4000); await ruhig(300);
+          // (die leere Ansicht ist ausgeblendet und hat dann keinen Stil: zum Messen kurz zeigen, wie bei der nächsten Auswahl)
+          const view = md?.getElementById("msgHeaderView"), ban = md?.getElementById("mcListBanner"), mb = ab.messageBrowser, war = mb.hidden;
+          mb.hidden = false; let hinweis = "weg";
+          try { if (ban) { ban.getBoundingClientRect(); hinweis = md.defaultView.getComputedStyle(ban).display; } } finally { mb.hidden = war; }
+          return { vorher, zu: !!view?.collapsed, hinweis };""")
+        r = m.js("return await w.__haloBlitzStep(() => { tm.currentAbout3Pane.threadTree.selectedIndex = 0; });")
+        if r:
+            out["Ordnerwechsel"] = r
+        if not (stale or {}).get("vorher") or (stale or {}).get("hinweis") not in ("none", "weg"):
+            out["Hinweis bei zugeklapptem Kopf"] = stale
+        paints = m.js(r"""const n = w.__haloBlitzPaints; delete w.__haloBlitzStep; delete w.__haloBlitzPaints;
+          for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t);
+          const [B0, H0] = w.__haloBlitzSize; delete w.__haloBlitzSize; await groesse(B0, H0); await toMail(); return n;""")
+        res = {"out": out, "paints": paints, "squeezed": squeezed, "rows": prep}
+        ok = bool(res) and res.get("paints", 0) > 0 and res.get("out") == {}
+        return ok, f"{res}"
+    check("Bereichs- und Mailwechsel: ab dem ersten Bild die halo.spaces-Gestaltung, kein Thunderbird-Symbol, das danach weicht, sich dreht oder die Größe ändert (Kacheln, Einstellungen, Adressbuch, Mails)", first_frame_icons, results)
 
     def spaces_number_keys():
         # ⌘1 bis ⌘5 wählen den n-ten Bereich in der Reihenfolge der Leiste – auch mit eigener Reihenfolge und unabhängig
@@ -10924,7 +11330,7 @@ def calendar_checks(m, results):
           Cu.evalInSandbox(`globalThis.__mcRealFetch = fetchWithTimeout; globalThis.__mcUrls = [];
             fetchWithTimeout = async (win, url) => { __mcUrls.push(url);
               const body = url.includes("geocoding") ? (url.includes("Nirgendwo") ? { results: [] } : { results: [{ name: "Wien", country: "Österreich", latitude: 48.20849, longitude: 16.37208 }] })
-                : { current: { weather_code: 61, is_day: 1, temperature_2m: 12.3 } };
+                : { current: { weather_code: 61, is_day: 1, temperature_2m: globalThis.__mcTemp ?? 12.3 } };
               return { ok: true, status: 200, text: async () => JSON.stringify(body) }; };
             globalThis.__mcRealLocate = Weather.locate; Weather.locate = async () => ({ error: "denied" });
             globalThis.__mcRealRegion = regionLocale; regionLocale = () => "de-AT";`, g);
@@ -10938,6 +11344,11 @@ def calendar_checks(m, results):
             Cu.evalInSandbox(`regionLocale = () => "en-US"; Weather.show();`, g);
             out.city.tipUS = icon?.getAttribute("title");
             Cu.evalInSandbox(`regionLocale = () => "de-AT"; Weather.show();`, g);
+            // unter null: echtes Minus (U+2212) im Tooltip und unter „Place“, Tooltip weiter ohne Ort
+            Cu.evalInSandbox("globalThis.__mcTemp = -1.2;", g);
+            await Cu.waiveXrays(Cu.evalInSandbox("Weather.refresh(true)", g)); await ruhig(200);
+            out.minus = { iconTip: icon?.getAttribute("title"), status: (await api.getSettings()).weatherStatus };
+            Cu.evalInSandbox("delete globalThis.__mcTemp;", g);
             // unbekannter Ort nach Wien: der Hinweis bleibt auch beim nächsten Abruf, kein Wetter vom alten Ort
             await api.setSetting("weatherPlace", "Nirgendwo"); await ruhig(400);
             const nf1 = (await api.getSettings()).weatherStatus;
@@ -10971,8 +11382,9 @@ def calendar_checks(m, results):
         c, l, o = res.get("city") or {}, res.get("located") or {}, res.get("off") or {}
         urls = json.loads(c.get("urls") or "[]")
         ok = (res["start"] == {"attr": None, "setting": False, "icon": False} and c.get("icon") is True and l.get("icon") is True and o.get("icon") is False
-              and c.get("attr") == "rain" and c.get("tip") == "Go to Today" and c.get("iconTip") == "Wien, Österreich · 12 °C, Rain" and c.get("status") == c.get("iconTip")
-              and c.get("tipUS") == "Wien, Österreich · 54 °F, Rain"
+              and c.get("attr") == "rain" and c.get("tip") == "Go to Today" and c.get("iconTip") == "12 °C, Rain" and c.get("status") == "Wien, Österreich · 12 °C, Rain"
+              and c.get("tipUS") == "54 °F, Rain"
+              and res.get("minus") == {"iconTip": "\u22121 °C, Rain", "status": "Wien, Österreich · \u22121 °C, Rain"}
               and "weather/rain.svg" in c.get("mask", "") and any("latitude=48.21&longitude=16.37" in u for u in urls)
               and l.get("attr") is None and l.get("status") == "Location access is off." and l.get("tone") == "warn"
               and l.get("link") is (sys.platform in ("darwin", "win32")) and l.get("iconTip") == l.get("status")
@@ -10981,7 +11393,7 @@ def calendar_checks(m, results):
               and res.get("notfound") == {"first": "City not found", "again": "City not found", "attr": None, "forecast": False}
               and o.get("attr") is None and o.get("tip") == "Go to Today" and o.get("iconTip") is None)
         return ok, f"{res}"
-    check("Today-Pane: Wetter (Option) – Stadt → Symbol, Temperatur (Region USA in Fahrenheit) und Zustand im Tooltip des Symbols (Titel: „Go to Today“), unbekannter Ort bleibt „City not found“ auch beim nächsten Abruf, Standort verweigert → Hinweis mit Link (auch im Tooltip), gewählte Orte im Menü, Standortdienst antwortet, aus → kein Symbol neben dem Titel", today_weather, results)
+    check("Today-Pane: Wetter (Option) – Stadt → Symbol, Temperatur (Region USA in Fahrenheit, unter null mit echtem Minus) und Zustand im Tooltip des Symbols ohne Ort (Ort nur unter „Place“; Titel: „Go to Today“), unbekannter Ort bleibt „City not found“ auch beim nächsten Abruf, Standort verweigert → Hinweis mit Link (auch im Tooltip), gewählte Orte im Menü, Standortdienst antwortet, aus → kein Symbol neben dem Titel", today_weather, results)
 
     def agenda_days():
         # Today-Pane: Tagesspalte (ca. 38 px) eines Tags mit nur einem Eintrag ragte bis auf 2–6 px an den nächsten Tag
@@ -14559,7 +14971,8 @@ def server_checks(m, results):
         def favourites_columns():
             # wie Apple Mail (Maintainer 11.11.2026, Variante A): Symbole von All Inboxes/All Sent bündig über den
             # Ordnersymbolen der Konten; „Favourites“, „Tags“ und die Kontotitel an einer Kante (Maintainer 17.11.2026,
-            # „ok dann setzen wir A um“); aufgeklappt stehen die Konten unter All Inboxes ohne eigenes Symbol, ihr
+            # „ok dann setzen wir A um“), seit 6.12.2026 an der Kante x = 16 aller Seitenleisten, Kontoname 15 px hinter
+            # dem Punkt, Pfeil der Kontotitel rechts 16 px vom Rand (Maintainer „variante a find ich gut.“); aufgeklappt stehen die Konten unter All Inboxes ohne eigenes Symbol, ihr
             # Punkt unter dem Text der Zeile darüber. Breite bleibt
             # 206 px, „Local Folders“ darf dort mit „…“ gekürzt erscheinen (Maintainer 15.11.2026); unter Linux ist
             # die Ordnerliste in diesem Fenster nur 160 px breit, die Spalten müssen trotzdem stimmen
@@ -14606,6 +15019,11 @@ def server_checks(m, results):
               if (!oldModes.includes("tags")) { fp.activeModes = [...oldModes, "tags"]; await ruhig(800); }
               const tagHead = tree.querySelector(':scope > li[data-mode="tags"] > .mode-container .mode-name');
               out.tagHeader = tx(tagHead); out.accDot = dotX(accRow);
+              out.accNameX = tx(accRow.querySelector(":scope > .container .name"));
+              // rechter Rand: der Ordnerliste (wie die Ungelesen-Zahlen, die 16 px davor enden)
+              const pr = tree.getBoundingClientRect().right;
+              const ar = accRow.querySelector(":scope > .container .twisty .twisty-icon")?.getBoundingClientRect();
+              out.accTwR = ar?.width ? Math.round(pr - ar.right) : null;
               const mid = el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
               const tagC = tagHead?.closest(".mode-container"), tagFirst = tree.querySelector(':scope > li[data-mode="tags"] > ul > li > .container');
               // die sichtbare Zeile direkt darüber (nach Lage, nicht nach DOM: „Local Folders“ steht per order vorn)
@@ -14632,16 +15050,19 @@ def server_checks(m, results):
                   and res.get("kidIcons") == [None] and len(res.get("kidDots") or []) == 1 and abs(res["kidDots"][0] - res["inboxText"]) <= 1
                   and len(res.get("kidText") or []) == 1 and res["kidText"][0] - res["kidDots"][0] == 15
                   and res.get("accDot") is not None and abs(res["header"] - res["accDot"]) <= 1 and res.get("tagHeader") == res["header"]
+                  and abs(res["header"] - 16) <= 1 and res.get("accNameX") is not None and abs(res["accNameX"] - res["accDot"] - 15) <= 1
+                  and res.get("accTwR") is not None and abs(res["accTwR"] - 16) <= 1
                   and res.get("tagGap") and res["tagGap"][0] > res["tagGap"][1] and res.get("accGap") == res["tagGap"][0]
                   and res.get("twisty") and res["twisty"][0] >= 0 and res["twisty"][1] <= fi[0]
                   # „Local Folders“ da, ganz oder mit „…“ gekürzt (Maintainer 15.11.2026)
                   and any(n == "Local Folders" and (fits or dots) for n, fits, dots in res.get("kidNames") or []))
             return ok, f"{res}"
-        check("Ordnerliste: Favoriten-Symbole bündig mit den Spalten der Konten, „Favourites“, „Tags“ und Kontotitel an einer Kante mit mehr Luft darüber, Konten unter All Inboxes ohne Symbol mit Punkt unter dem Text darüber", favourites_columns, results)
+        check("Ordnerliste: Favoriten-Symbole bündig mit den Spalten der Konten, „Favourites“, „Tags“ und Kontotitel an einer Kante (x = 16, Pfeil rechts) mit mehr Luft darüber, Konten unter All Inboxes ohne Symbol mit Punkt unter dem Text darüber", favourites_columns, results)
 
         def favourites_collapse():
             # Abschnittstitel einklappbar wie die Konten (Maintainer 17.11.2026, „Bezüglich 1 und 2 folge ich deiner
-            # Empfehlung“): Pfeil an derselben Stelle wie bei den Kontotiteln, Klick klappt „Favourites“ zu (Zeilen weg,
+            # Empfehlung“): Pfeil an derselben Stelle wie bei den Kontotiteln, seit 6.12.2026 rechts in der Titelzeile
+            # 16 px vom Rand und Titel an x = 16 in jeder Dichte (Maintainer „variante a find ich gut.“), Klick klappt „Favourites“ zu (Zeilen weg,
             # Pfeiltasten überspringen sie, Zustand gemerkt) und wieder auf; in „Kompakt“ stehen Titel und Kontopunkt
             # weiter an einer Kante, über dem Titel 8 px Luft (Titelzeile 20 px), Mitte zu Mitte wie über den Kontotiteln
             res = m.js(r"""
@@ -14653,7 +15074,10 @@ def server_checks(m, results):
               const smart = await until(() => tree.querySelector(':scope > li[data-mode="smart"]'), 8000);
               const head = smart.querySelector(":scope > .mode-container"), tw = head.querySelector(":scope > .twisty");
               const accRow = [...tree.querySelectorAll(':scope > li[data-mode="all"] > ul > li[data-server-type="imap"]')].find(shown);
-              const out = { tw: X(tw), accTw: X(accRow?.querySelector(":scope > .container .twisty")), pref0: Services.prefs.getStringPref(PREF, "") };
+              const pr = () => tree.getBoundingClientRect().right;
+              const R = el => { const r = el?.querySelector(".twisty-icon")?.getBoundingClientRect(); return r?.width ? Math.round(pr() - r.right) : null; };
+              const out = { tw: X(tw.querySelector(".twisty-icon")), accTw: X(accRow?.querySelector(":scope > .container .twisty .twisty-icon")), twR: R(tw),
+                            head: (r => (r.selectNodeContents(head.querySelector(".mode-name")), Math.round(r.getBoundingClientRect().left - left0)))(ad.createRange()), pref0: Services.prefs.getStringPref(PREF, "") };
               const favRows = () => [...smart.querySelectorAll(':scope > ul > li[is="folder-tree-row"]')].filter(shown).length;
               out.rows0 = favRows();
               // zu: Klick auf den Pfeil
@@ -14679,19 +15103,21 @@ def server_checks(m, results):
                   .sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom)[0]; };
               const accC = accRow.querySelector(":scope > .container");
               out.compact = { head: tx(head.querySelector(".mode-name")), dot: Math.round(nm.getBoundingClientRect().left - left0), h: Math.round(head.getBoundingClientRect().height),
-                              tw: X(tw), accTw: X(accRow.querySelector(":scope > .container .twisty")),
+                              tw: X(tw.querySelector(".twisty-icon")), accTw: X(accRow.querySelector(":scope > .container .twisty .twisty-icon")), twR: R(tw),
                               accGap: above(accC) ? Math.round(mid(accC) - mid(above(accC))) : null };
               Services.prefs.setIntPref("mail.uidensity", dens); await ruhig(800);
               return out;""")
             c, o, k = res.get("closed") or {}, res.get("open") or {}, res.get("compact") or {}
             ok = (res.get("tw") is not None and abs(res["tw"] - (res.get("accTw") or -99)) <= 1 and res.get("rows0", 0) >= 2
+                  and res.get("twR") is not None and abs(res["twR"] - 16) <= 1 and abs((res.get("head") or -99) - 16) <= 1
                   and c.get("rows") == 0 and c.get("attr") and c.get("pref") == "smart" and "matrix" in (c.get("rot") or "") and c.get("inRows") == 0
                   and 28 <= (c.get("accMid") or 0) <= 40
                   and o.get("rows") == res["rows0"] and o.get("attr") is False and o.get("pref") == ""
-                  and k.get("head") is not None and abs(k["head"] - k.get("dot", -99)) <= 1 and k.get("h") == 20
+                  and k.get("head") is not None and abs(k["head"] - k.get("dot", -99)) <= 1 and abs(k["head"] - 16) <= 1 and k.get("h") == 20
+                  and k.get("twR") is not None and abs(k["twR"] - 16) <= 1
                   and k.get("tw") is not None and abs(k["tw"] - (k.get("accTw") or -99)) <= 1 and k.get("accGap") == 30)
             return ok, f"{res}"
-        check("Ordnerliste: „Favourites“ einklappbar wie die Konten (Pfeil an derselben Stelle, Zustand gemerkt), in „Kompakt“ Titel und Kontopunkt an einer Kante mit 8 px Luft über dem Titel", favourites_collapse, results)
+        check("Ordnerliste: „Favourites“ einklappbar wie die Konten (Pfeil an derselben Stelle rechts, Zustand gemerkt), in „Kompakt“ Titel und Kontopunkt an einer Kante (x = 16) mit 8 px Luft über dem Titel", favourites_collapse, results)
 
         def sidebar_fonts():
             # Seitenleisten aus einem Guss (Variante A, Maintainer 16.11.2026): Zeilen 13 px, die gewählte Zeile halbfett (600)
@@ -15230,8 +15656,12 @@ def server_checks(m, results):
               const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
               const FU = Cu.evalInSandbox("FollowUp", g);
               const acc = MailServices.accounts.getAccount("%s"), root = acc.incomingServer.rootFolder;
-              const sent = root.getFolderWithFlags(Ci.nsMsgFolderFlags.SentMail), inbox = root.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
+              // Ordner des Testkontos erst nach dem ersten Abruf (LIST): ohne „Testkonto: IMAP-Ordner …“ davor (--only)
+              // gab es „Gesendet“ noch nicht („sent is null“); wie dort Posteingang öffnen und auf die Ordner warten
               const a3 = await toMail();
+              const inbox = await until(() => root.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox), 10000);
+              if (!root.getFolderWithFlags(Ci.nsMsgFolderFlags.SentMail)) a3.displayFolder(inbox.URI);
+              const sent = await until(() => root.getFolderWithFlags(Ci.nsMsgFolderFlags.SentMail), 15000);
               a3.displayFolder(sent.URI);
               await until(() => { sent.updateFolder(a3.msgWindow); return sent.msgDatabase.getMsgHdrForMessageID("srv-follow@example.invalid"); }, 15000);
               FU.cache = null;
@@ -15287,6 +15717,7 @@ def server_checks(m, results):
                          and lk.get("xBg") == lk.get("ctl") and "close-12.svg" in (lk.get("xImg") or "") and lk.get("xW") == 24 and lk.get("xH") == 24
                          and lk.get("xRadius") in ("50%", "12px") and lk.get("text") == "12px" and lk.get("gap", 0) >= 8)
             return ok, f"{res}"
+        # Hinweis: Nachfassen öffnet den Posteingang selbst, wenn „Gesendet“ fehlt (läuft auch mit --only allein)
         check("Testkonto: Nachfassen – Hinweis über dem Posteingang zu eigener Mail ohne Antwort als graue Karte wie die Hinweiskarte über der Mail, „Follow Up“ graue Textkapsel 24 px mit Lichtkante, Schließen grauer Kreis 24 px, 8 px Luft zur Mailliste, Schließen blendet aus, Schalter wirkt sofort", follow_up, results)
 
         def follow_up_folders():
@@ -15308,8 +15739,12 @@ def server_checks(m, results):
               const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
               const FU = Cu.evalInSandbox("FollowUp", g);
               const acc = MailServices.accounts.getAccount("%s"), root = acc.incomingServer.rootFolder;
-              const sent = root.getFolderWithFlags(Ci.nsMsgFolderFlags.SentMail), inbox = root.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
+              // Ordner des Testkontos erst nach dem ersten Abruf (LIST): ohne „Testkonto: IMAP-Ordner …“ davor (--only)
+              // gab es „Gesendet“ noch nicht („sent is null“); wie dort Posteingang öffnen und auf die Ordner warten
               const a3 = await toMail();
+              const inbox = await until(() => root.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox), 10000);
+              if (!root.getFolderWithFlags(Ci.nsMsgFolderFlags.SentMail)) a3.displayFolder(inbox.URI);
+              const sent = await until(() => root.getFolderWithFlags(Ci.nsMsgFolderFlags.SentMail), 15000);
               const out = {};
               a3.displayFolder(sent.URI);
               await until(() => { sent.updateFolder(a3.msgWindow); const db = sent.msgDatabase;
@@ -15913,10 +16348,32 @@ def server_checks(m, results):
                   const btn = cw.document.getElementById("button-encryption");
                   const ccs = el => cw.getComputedStyle(el);
                   const out = { key: !!key, encrypt: !!cw.gSendEncrypted, btn: btn ? { checked: btn.checked || btn.getAttribute("checked") == "true", shown: btn.getBoundingClientRect().width > 0 } : null };
-                  // eingeschaltet erkennbar: getönte Kapsel und Symbol in Akzentfarbe (anders als ein gewöhnlicher Knopf)
+                  // eingeschaltet erkennbar nur am geschlossenen Schloss, ohne Tönung wie ein gewöhnlicher Knopf
+                  // (E54, Maintainer 8.12.2026: „nur das Schloss wechselt die Form (offen/zu) in der normalen Symbolfarbe“)
                   const plain = cw.document.getElementById("button-attach") || cw.document.getElementById("button-contacts");
                   const icon = btn?.querySelector(".toolbarbutton-icon");
-                  out.look = btn && { bg: ccs(btn).backgroundColor, plain: plain && ccs(plain).backgroundColor, fill: icon && ccs(icon).fill };
+                  out.look = btn && { bg: ccs(btn).backgroundColor, plain: plain && ccs(plain).backgroundColor, fill: icon && ccs(icon).fill, lsi: ccs(btn).listStyleImage };
+                  // „Aa“ und Signieren sehen eingeschaltet wie ausgeschaltet aus (E54, Maintainer 8.12.2026: „bei apple mail
+                  // haben die buttons im verfassen fenster tatsächlich optisch keinen inaktiven zustand“): Kapsel, Schatten,
+                  // Schrift- und Symbolfarbe je mit und ohne „checked“ gleich
+                  const capLook = e => { const i = e.querySelector(".toolbarbutton-icon"), c = ccs(e), ic = i && ccs(i);
+                    return JSON.stringify([c.backgroundColor, c.backgroundImage, c.boxShadow, c.color, c.opacity, ic && ic.fill, ic && ic.fillOpacity, ic && ic.stroke, ic && ic.opacity]); };
+                  out.same = {};
+                  // (Signieren liegt bei Thunderbird nur in der Palette: für die Messung kurz in die Leiste, danach zurück)
+                  const bar2 = cw.document.getElementById("composeToolbar2");
+                  let sign = cw.document.getElementById("button-signing"), signAdded = false;
+                  if (!sign && bar2?.insertItem) { sign = bar2.insertItem("button-signing", null); signAdded = !!sign; await ruhig(300); }
+                  for (const [name, el, on] of [["aa", cw.document.getElementById("mcFormatToggle"), ""], ["sign", sign, "true"]]) {
+                    if (!el) { out.same[name] = null; continue; }
+                    const had = el.getAttribute("checked");
+                    // (nach dem Umschalten Übergänge auslaufen lassen, sonst läse man den alten Wert)
+                    const settle = () => new Promise(r => cw.setTimeout(r, 400));
+                    el.setAttribute("checked", on); await settle(); const a = capLook(el);
+                    el.removeAttribute("checked"); await settle(); const z = capLook(el);
+                    had === null ? el.removeAttribute("checked") : el.setAttribute("checked", had);
+                    out.same[name] = a == z || [a, z];
+                  }
+                  if (signAdded) cw.document.getElementById("compose-toolbox")?.palette?.appendChild(sign);
                   // Warnleiste unten (Schlüssel läuft ab) grau statt gelb
                   const warn = await until(() => cw.document.querySelector('#compose-notification-bottom notification-message[type="warning"]'), 4000);
                   out.warn = warn ? warn.shadowRoot?.querySelector(".container") && cw.getComputedStyle(warn.shadowRoot.querySelector(".container")).backgroundColor : null;
@@ -15970,10 +16427,11 @@ def server_checks(m, results):
                   and res2.get("found") and res2.get("body") and t_.get("shown"))
             lk, cr = res.get("look") or {}, res2.get("crypto") or {}
             yellow = lambda c: bool(c) and (lambda v: len(v) >= 3 and v[0] > 200 and v[1] > 180 and v[2] < 140)([float(x) for x in re.findall(r"[\d.]+", c)])
-            ok = (ok and lk.get("bg") and lk.get("bg") != lk.get("plain") and lk.get("fill") not in (None, "none") and not yellow(res.get("warn"))
+            sm = res.get("same") or {}
+            ok = (ok and sm.get("aa") is True and sm.get("sign") is True and lk.get("bg") == lk.get("plain") and "lock" in (lk.get("lsi") or "") and "lock-disabled" not in (lk.get("lsi") or "") and lk.get("fill") not in (None, "none") and not yellow(res.get("warn"))
                   and cr.get("label") == "none" and "mailcards/icons/lock.svg" in (cr.get("lock") or "") and cr.get("overlap") is False and cr.get("starRight") and cr.get("middle"))
             return ok, f"{res} verschlüsselt: {encrypted} {res2}"
-        check("Testkonto: OpenPGP – Verfassen verschlüsselt (Schloss erkennbar eingeschaltet, Schlüssel-Hinweis grau), Mail kommt verschlüsselt an, Leseansicht entschlüsselt mit ruhigen Symbolen im Mailkopf", openpgp_roundtrip, results)
+        check("Testkonto: OpenPGP – Verfassen verschlüsselt (Schloss erkennbar eingeschaltet, „Aa“ und Signieren ein wie aus, Schlüssel-Hinweis grau), Mail kommt verschlüsselt an, Leseansicht entschlüsselt mit ruhigen Symbolen im Mailkopf", openpgp_roundtrip, results)
     finally:
         try:
             m.js(r"""
@@ -16178,6 +16636,61 @@ def run_checks(m, version, profile, results):
           return { missing, n: Object.values(want).flat().length };""")
         return not res.get("missing"), f"{res}"
     check("Selektor-Wächter: die wichtigsten Elemente von Thunderbird (Hauptfenster, Mailbereich, Mailansicht, Toolbar, Adressbuch) gibt es in dieser Version", selector_guard, results)
+
+    def first_start_contacts():
+        # Erster Start mit halo.spaces (frisches Profil): Thunderbirds „Home“ ist ausgeschaltet, ohne eingeschalteten
+        # Kalender steht calendar-deactivated und die Today-Pane fehlt. halo.spaces legte „Geburtstage“ erst mit dem
+        # Abgleich 9 s nach dem Start an – ein vorher geöffnetes Adressbuch stand ohne Today-Pane da und verlor danach
+        # deren Breite (gemessen bei 1518 px: Inhalt 1429 → 1148 px, Today-Pane 0 → 280 px). Nachgestellt ohne Neustart
+        # von Thunderbird wie beim ersten Start (darum früh, solange das Profil noch fast frisch ist): Erweiterung aus,
+        # „Geburtstage“ weg, eingeschaltete Kalender aus, Erweiterung an, gleich das Adressbuch neu öffnen (Tabs zu, keine
+        # Mail dazwischen). Gemessen nach jedem gezeichneten Bild (MozAfterPaint) Adressbuchliste/Kontaktliste/
+        # Inhaltsbreite/Today-Pane, verglichen mit dem Endzustand, wenn der Kalender aktiv ist (ohne Korrektur erst nach
+        # dem Abgleich, darum bis 11 s; je Schritt ein eigener Aufruf: ein Skript darf höchstens 30 s laufen)
+        pre = r"""
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          const P = "extensions.mailcards.birthdayCalendarId", tp = d.getElementById("today-pane-panel");
+          const snap = () => { const info = tm.currentTabInfo, b = info?.mode?.name == "addressBookTab" && info.browser?.contentDocument;
+            const r = b?.getElementById("cardsPane")?.getBoundingClientRect();
+            return r?.width > 0 ? [b.getElementById("booksPane").getBoundingClientRect().width, r.width, b.documentElement.clientWidth,
+                                   tp.getBoundingClientRect().width].map(Math.round).join("/") : null; };""" % ADDON_ID
+        res = m.js(pre + r"""
+          for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); await toMail();
+          Cu.evalInSandbox("enhancer", g).stop();
+          const bc = cal.manager.getCalendarById(Services.prefs.getStringPref(P, ""));
+          if (bc) cal.manager.unregisterCalendar(bc);
+          Services.prefs.clearUserPref(P);
+          const off = cal.manager.getCalendars().filter(c => !c.getProperty("disabled"));
+          for (const c of off) c.setProperty("disabled", true);
+          w.__haloAbOff = off;
+          const out = { off: off.map(c => c.name), deact0: d.documentElement.hasAttribute("calendar-deactivated") };
+          Cu.evalInSandbox("enhancer = new CardEnhancer({}); enhancer.start();", g);
+          const owner = Cu.evalInSandbox("HOOK_OWNER", g);
+          await until(() => d.getElementById("mcTodayToggle")?.__mcOwner === owner, 8000); await ruhig(300);
+          const frames = [], t0 = performance.now();
+          const onPaint = () => { const s = snap(); if (s) frames.push([Math.round(performance.now() - t0), s]); };
+          w.addEventListener("MozAfterPaint", onPaint);
+          try { d.getElementById("addressBookButton").click(); await wait(700); } finally { w.removeEventListener("MozAfterPaint", onPaint); }
+          out.frames = frames;
+          return out;""")
+        res.update(m.js(pre + r"""
+          const active = !!(await until(() => !d.documentElement.hasAttribute("calendar-deactivated"), 11000)); await ruhig(800);
+          return { active, end: snap(), bday: !!cal.manager.getCalendarById(Services.prefs.getStringPref(P, "")) };"""))
+        m.js(pre + r"""
+          for (const c of w.__haloAbOff || []) c.setProperty("disabled", false); delete w.__haloAbOff;
+          for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); await toMail();
+          // Geburtstage gleich eintragen (sonst erst 9 s nach dem Neustart der Erweiterung)
+          await Cu.evalInSandbox("enhancer", g).syncBirthdays().catch(() => {});
+          return 1;""")
+        frames = res.pop("frames", None) or []
+        res["n"] = len(frames)
+        res["anders"] = [f"{t} ms {s}" for t, s in frames if s != res.get("end")][:4]
+        end = (res.get("end") or "").split("/")
+        ok = (res.get("deact0") and res.get("active") and res.get("bday") and res["n"] > 0 and not res["anders"]
+              and len(end) == 4 and int(end[3]) > 0)
+        return ok, f"{res}"
+    check("Adressbuch: gleich nach dem ersten Start (frisches Profil, Kalender ausgeschaltet) vom ersten Bild an in endgültiger Breite, die Today-Pane kommt nicht nachträglich dazu und nimmt der Kontaktliste keinen Platz", first_start_contacts, results)
 
     def pst_read_guard():
         # Outlook-Datendatei (PST) öffnen: eine Datei, an der die Bibliothek scheitert, hält Thunderbird nicht mehr an
@@ -16994,6 +17507,104 @@ def run_checks(m, version, profile, results):
               and right["list"] - left["list"] >= 30)
         return ok, (f"vorher {pre}, nach rechts {right}, nach links {left}" + ("" if band else " (Platz nicht im Band 620–780)") + ("" if default else " (Liste nie gezogen nicht wie bisher)"))
     check("Mailansicht: Trennlinie zwischen Mailliste und Mail folgt dem Ziehen auch bei wenig Platz mit Today-Pane (Kartenansicht, ungruppiert, nie gezogen zuerst wie bisher; GitHub #75)", list_splitter_drag_cards, results)
+
+    def list_edge_no_gap():
+        # GitHub #84: Listenbreite einmal gezogen (gemerkt, z. B. 400 oder 350), dann Seitenleiste ausblenden: die
+        # Listenspalte im Raster von body#paneLayout wurde 1 px breiter als die Liste selbst (z. B. 401 zu 400), zwischen
+        # Liste und Teiler schien der Grund durch, Linie | Lücke | Schatten wirkte wie eine doppelte Linie (dunkel
+        # 12 | 30 30 | 22 23). Soll: rechte Listenkante, Teiler und Mail stoßen in jedem Zustand ohne Lücke aneinander
+        # (eingeblendet, ausgeblendet, schwebend, wieder eingeblendet; gemerkte Breiten und Standard)
+        def schweben(an):
+            x = 1 if an else 900
+            m.pointer([{"type": "pointerMove", "x": 400, "y": 420, "origin": "viewport", "duration": 30},
+                       {"type": "pointerMove", "x": x, "y": 420, "origin": "viewport", "duration": 30}])
+            return m.js('try { await bis(() => (w.__mcSideFloatState?.() == "on") == %s, "schwebt", 3000); } catch {} await ruhig(400); return w.__mcSideFloatState?.();' % ("true" if an else "false"))
+        MESS = r"""
+          const a3 = tm.currentAbout3Pane, ad = a3.document;
+          const R = e => e.getBoundingClientRect();
+          // (der Teiler ist breiter als seine 1-px-Spalte – Greifzone –, darum über die Spalten des Rasters gemessen:
+          // Listenspalte gegen die Liste, Anfang der Mail gegen Listenende plus Teilerspalte)
+          const tp = R(ad.getElementById("threadPane")), mp = R(ad.getElementById("messagePane"));
+          const raster = a3.getComputedStyle(ad.body).gridTemplateColumns, sp = raster.split(" ").map(parseFloat);
+          return { liste: +tp.width.toFixed(2), luecke: +(sp[2] - tp.width).toFixed(2), mail: +(mp.left - tp.right - sp[3]).toFixed(2),
+                   raster, aus: w.gSpacesToolbar.isHidden };"""
+        m.js(MAILLIST_JS + r"""
+          await showFolder(); await asCards(); await groesse(1500, 900, 1000);
+          const PREF = "extensions.mailcards.listWidth";
+          w.__mcPrev84 = { list: Services.prefs.prefHasUserValue(PREF) ? Services.prefs.getIntPref(PREF) : 0,
+                           msg: a3.document.getElementById("messagePaneSplitter").width };
+          if (w.gSpacesToolbar.isHidden || a3.paneLayout?.folderPaneSplitter?.isCollapsed) { await w.__mcColumnMigrate(false, false); await ruhig(800); }
+          return 1;""")
+        res, bad = {}, []
+        try:
+            for breite in (400, 350, 333, 0):
+                m.js(r"""
+                  const a3 = tm.currentAbout3Pane, PREF = "extensions.mailcards.listWidth", want = %d;
+                  const tp = a3.document.getElementById("threadPane"), mp = a3.document.getElementById("messagePane");
+                  const sp = a3.document.getElementById("messagePaneSplitter");
+                  if (want) {
+                    // 333 wie nach dem Ziehen (Thunderbird hat der Mail den Rest gegeben, die Breite ist gemerkt); 400 und 350
+                    // nur gemerkt wie beim Nachstellen am 10.12.2026 (dort blieb die Lücke nach dem ersten Ausblenden stehen)
+                    if (want == 333) sp.width = Math.round(tp.getBoundingClientRect().width + mp.getBoundingClientRect().width - want);
+                    Services.prefs.setIntPref(PREF, want);
+                  } else { Services.prefs.clearUserPref(PREF); sp.width = 300; }
+                  await ruhig(800); return 1;""" % breite)
+                name = str(breite or "Standard")
+                res[name] = {"ein": m.js(MESS)}
+                m.js(r"""d.getElementById("spacesPinnedButton").click();
+                  await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000); await ruhig(800); return 1;""")
+                res[name]["aus"] = m.js(MESS)
+                if breite == 400:
+                    st = schweben(True)
+                    res[name]["schwebend"] = dict(m.js(MESS), state=st)
+                    schweben(False)
+                m.js(r"""d.getElementById("spacesPinnedButton").click();
+                  await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste da", 3000); await ruhig(800); return 1;""")
+                res[name]["wieder"] = m.js(MESS)
+                # gezogene Breite noch einmal aus und ein (jetzt eingeschwungen): die Bewegung endet schon ohne Lücke,
+                # nichts gleicht danach über msgSplitter.width aus. Jedes Setzen stößt Thunderbirds Wiederherstellen der
+                # Größe an, das bis ins nächste Einblenden weiterläuft und dort die Liste mitten in der Bewegung 2 px
+                # schmaler festhält (Knöpfe der Toolbar springen zurück, Release-CI 48701778041). Nicht für „Standard“:
+                # dort ist die Liste eingeblendet auf den Platz begrenzt (442 statt 460 px) und wird ausgeblendet auch
+                # auf main erst danach nachgeführt (gemessen 11.12.2026: [754, 758])
+                if breite:
+                    nach = m.js(r"""const a3 = tm.currentAbout3Pane, sp = a3.document.getElementById("messagePaneSplitter");
+                      let desc = null;
+                      for (let o = Object.getPrototypeOf(sp); o && !desc; o = Object.getPrototypeOf(o)) desc = Object.getOwnPropertyDescriptor(o, "width");
+                      const gesetzt = [];
+                      Object.defineProperty(sp, "width", { configurable: true, get() { return desc.get.call(this); }, set(v) { gesetzt.push(v); desc.set.call(this, v); } });
+                      try {
+                        d.getElementById("spacesPinnedButton").click();
+                        await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !a3.__mcAnimating, "Seitenleiste aus", 3000); await ruhig(800);
+                      } finally { delete sp.width; }
+                      return gesetzt;""")
+                    res[name]["nochmal aus"] = dict(m.js(MESS), nachgesetzt=nach)
+                    if nach:
+                        bad.append(f"{name}: nach erneutem Ausblenden Breite der Mail nachträglich gesetzt {nach}")
+                    m.js(r"""d.getElementById("spacesPinnedButton").click();
+                      await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste da", 3000); await ruhig(800); return 1;""")
+                for zustand, v in res[name].items():
+                    # (Ränder auf halbe Pixel gerundet: Bruchteile unter 0,5 px sind keine sichtbare Lücke)
+                    if abs(v["luecke"]) >= 0.5 or abs(v["mail"]) >= 0.5:
+                        bad.append(f"{name} {zustand}: Listenspalte breiter als die Liste um {v['luecke']} px, Lücke vor der Mail {v['mail']} px, Raster {v['raster']}")
+                    if zustand == "aus" and not v["aus"]:
+                        bad.append(f"{name}: Seitenleiste nicht ausgeblendet")
+                    # Standard: eingeblendet auf den Platz begrenzt (442 px), ausgeblendet wieder die Standardbreite
+                    # (LIST_WIDTH_DEFAULT, 460 px) und nicht 2 px weniger (Fix 3efbad18 endete bei 458)
+                    if zustand == "aus" and not breite and abs(v["liste"] - 460) >= 0.5:
+                        bad.append(f"Standard aus: Liste {v['liste']} px statt 460 px")
+                    if zustand == "schwebend" and v.get("state") != "on":
+                        bad.append(f"{name}: Seitenleiste schwebt nicht ({v.get('state')})")
+        finally:
+            m.js(r"""
+              const a3 = tm.currentAbout3Pane, p = w.__mcPrev84 || {};
+              if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+                try { await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !a3.__mcAnimating, "Seitenleiste da", 3000); } catch {} }
+              if (p.list) Services.prefs.setIntPref("extensions.mailcards.listWidth", p.list); else Services.prefs.clearUserPref("extensions.mailcards.listWidth");
+              if (p.msg) a3.document.getElementById("messagePaneSplitter").width = p.msg;
+              await ruhig(800); return 1;""")
+        return not bad, ("; ".join(bad) + " | " if bad else "") + f"{res}"
+    check("Mailansicht: Mailliste, Trennlinie und Mail ohne Lücke dazwischen, auch mit gezogener Listenbreite bei ausgeblendeter und schwebender Seitenleiste (keine doppelte Linie; GitHub #84)", list_edge_no_gap, results)
 
     def toolbar_wider_list():
         # Mailliste breiter ziehen (Today-Pane offen): weichen Pillen, dann nur so viele, wie nötig – die zuletzt ausgeblendete
@@ -19386,6 +19997,7 @@ def run_checks(m, version, profile, results):
             // (Symbol der Schlagwörter: eigenes Bild .mc-tag-icon bündig mit dem Text darüber, die Spalte der Häkchen leer)
             const icon = el => el.querySelector(".mc-tag-icon") || el.querySelector(".menu-icon");
             out.sep = !!sep && !sep.hidden && vis.indexOf(sep) < vis.indexOf(tags[0]);
+            out.noStar = !vis.some(x => x.id == "markFlaggedToolbarItem");
             out.n = tags.length;
             if (!tags.length) { out.kids = [...popup.children].map(x => [x.localName, x.id, x.getAttribute("label")]); return out; }
             out.labels = tags.slice(0, 2).map(t => t.getAttribute("label"));
@@ -19409,7 +20021,7 @@ def run_checks(m, version, profile, results):
           }
           return out;''')
         ta = [x for x in res.get("textAbove") or [] if x is not None]
-        ok = (res.get("sep") and res.get("n", 0) >= 5 and res.get("labels") == ["Important", "Work"] and res.get("accel") == "1"
+        ok = (res.get("sep") and res.get("noStar") and res.get("n", 0) >= 5 and res.get("labels") == ["Important", "Work"] and res.get("accel") == "1"
               and ta and max(ta) - min(ta) <= 1 and all(abs(x - ta[0]) <= 1 for x in res.get("iconLeft") or [-99])
               and res.get("iconW") == 16 and all(4 <= g <= 10 for g in res.get("tagText") or [0])
               and res.get("filled") == ["leer", "voll"] and res.get("set") and res.get("filledAfter") == "voll" and res.get("unset"))
@@ -19486,6 +20098,7 @@ def run_checks(m, version, profile, results):
             try { await ruhig(200); const tr = tools.getBoundingClientRect(), cr = cap.getBoundingClientRect();
                   out.list = { img: cs(tools).backgroundImage.slice(0, 16), bg: cs(tools).backgroundColor, sh: cs(tools).boxShadow,
                                w: tr.width, h: tr.height, radius: parseFloat(cs(tools).borderTopLeftRadius), top: tr.top - cr.top,
+                               lift: parseFloat(cs(tools).getPropertyValue("--mt-cap-dot-lift")) || 0,
                                sep: filt ? cs(filt, "::after").opacity : null }; }
             finally { for (const e of lock) InspectorUtils.removePseudoClassLock(e, ":hover"); }
           }
@@ -19512,7 +20125,9 @@ def run_checks(m, version, profile, results):
                                       "reply": "01", "reply-all": "00", "forward-inline": "10"}
         # Listenkopf: Kreis 32 px, 3 px vom Kapselrand, mit Lichtkante (Fläche des Knopfs selbst, 18.11.2026)
         ok_list = (bool(l) and l["img"] == "none" and rgba_alpha(l["bg"]) > 0 and l["w"] == 32 and l["h"] == 32 and l["radius"] >= 16
-                   and abs(l["top"] - 3) <= 0.5 and l.get("sh", "").startswith("rgba(255, 255, 255") and "inset" in l.get("sh", ""))
+                   # (3 px vom Rand, unter der Maus um --mt-cap-dot-lift angehoben: mit dem Schatten darunter mittig auf dem
+                   # Symbol, Prüfung „Knöpfe: Kreis unter der Maus und gedrückt mittig“, 9.12.2026)
+                   and abs(l["top"] - (3 - l.get("lift", 0))) <= 0.5 and l.get("sh", "").startswith("rgba(255, 255, 255") and "inset" in l.get("sh", ""))
         sp = res.get("sep") or {}
         ok_sep = (bool(sp) and sp["content"] not in ("none", "normal") and sp["w"] == "1px" and sp["h"] == "20px"
                   and abs(sp["dy"]) <= 0.5 and abs(sp["dx"]) <= 0.5 and sp["op"] == "1"
@@ -19522,11 +20137,14 @@ def run_checks(m, version, profile, results):
     check("Kapseln: Trennstriche wie Apple (1 × 20 px, mittig, auch Filter | …), beim Überfahren nur die Striche neben dem Knopf weg, runde Fläche mit Abstand zum Rand", capsule_hover, results)
 
     def capsule_plastic():
-        # Knopf-Familie in der Mail-Symbolleiste (Variante A, plastische Kapseln B, 17.11.2026): jedes Kapselstück
-        # mit heller Fläche (Verlauf, Lichtkante oben und Kante unten als deckende Streifen) und leisem Schatten, die
-        # Enden mit feiner Kante innen, Stücke in der Mitte ohne Seitenkante; am Stoß derselbe Farbton wie in der
-        # Kapsel (kein Strich). Unter der Maus Kreis 32 px mit Lichtkante, gedrückt ohne Licht mit innerem Schatten;
-        # Verschieben eine Fläche 3 px innen; ohne gewählte Mail ist die gesperrte Kapsel flach.
+        # Knopf-Familie in der Mail-Symbolleiste (Variante A, plastische Kapseln B, 17.11.2026; Kapseln C „Neu 2“ als
+        # ein Stück, Maintainer 8.12.2026): jedes Kapselstück malt nur die Fläche (--mt-cap-face, zwei Verläufe, kein
+        # Schatten), Kante, Lichtlinie und Schatten (--mt-cap-whole: zwei innere Schatten, zwei äußere) zeichnet die
+        # Auflage am ersten Stück einmal über die ganze Kapsel (Breite = Summe der Stücke); am Stoß derselbe Farbton
+        # wie in der Kapsel (kein Strich), der Schatten 2–4 px unter der Unterkante an Stoß und Mitte gleich (±2), die
+        # feine Kante oben hell sichtbar (dunkler als die Lichtlinie darunter). Unter der Maus Kreis 32 px mit
+        # Lichtkante, gedrückt ohne Licht mit innerem Schatten; Verschieben eine Fläche 3 px innen; ohne gewählte Mail
+        # ist die gesperrte Kapsel flach (Stücke und Auflage ohne Schatten).
         # Vorbedingung: eine Identität (ohne sie sperrt Thunderbird Verfassen und Antworten); im vollen Lauf legen sie
         # frühere Prüfungen an, mit --teil oder --only fehlte sie (Plan Prüfzeit Nr. 7)
         res = m.js("""{ const { MailServices: MS } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
@@ -19547,13 +20165,56 @@ def run_checks(m, version, profile, results):
             const probe = d.createElementNS("http://www.w3.org/1999/xhtml", "div"); probe.style.backgroundColor = "var(--mt-control)";
             d.documentElement.append(probe); const out = { control: cs(probe).backgroundColor }; probe.remove();
             const look = e => ({ img: cs(e).backgroundImage, sh: cs(e).boxShadow, bg: cs(e).backgroundColor });
-            out.rest = Object.fromEntries(ids.map(id => [id, look(li(id))])); out.mid = look(li("reply-all"));
+            out.rest = Object.fromEntries(ids.map(id => [id, look(li(id))]));
             // Stoß Abrufen | Verfassen oberhalb des Trennstrichs: links, am und rechts vom Stoß
             const ra = li("write-message"), r = ra.getBoundingClientRect();
             const bmp = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(r.left - 3, r.top + 6, 6, 2), 2, "white");
             const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bmp.width; cv.height = bmp.height;
             const ctx = cv.getContext("2d"); ctx.drawImage(bmp, 0, 0);
             out.seam = [...Array(cv.width).keys()].map(x => ctx.getImageData(x, 1, 1, 1).data[0]);
+            // Auflage am ersten Stück je Kapsel: so breit wie alle Stücke zusammen, mit Kante und Schatten
+            const groups = [["get-messages", "write-message"], ["reply", "reply-all", "forward-inline"], ["archive", "delete", "junk"]];
+            out.over = {};
+            for (const g of groups) { const lis = g.map(li).filter(e => e && e.getBoundingClientRect().width > 0); if (!lis.length) continue;
+              const a = cs(lis[0], "::before"); out.over[g[0]] = { w: Math.round(parseFloat(a.width) * 2) / 2, sum: Math.round(lis.reduce((t, e) => t + e.getBoundingClientRect().width, 0) * 2) / 2,
+                content: a.content, sh: a.boxShadow, z: cs(lis[0]).zIndex, off: lis.every(e => e.querySelector("button")?.disabled) }; }
+            // mittleres Stück einer bereiten Kapsel (Antworten ist mit --only je nach Fokus gesperrt)
+            const midLi = ["reply-all", "delete"].map(li).find(e => e && e.getBoundingClientRect().width > 0 && !e.querySelector("button")?.disabled);
+            out.mid = midLi ? look(midLi) : null;
+            out.solo = look(li("move-to"));
+            // Bild der Kapsel Abrufen | Verfassen (immer bereit; Maßstab 2): Schatten unter der Unterkante je Spalte, obere
+            // Kante und Lichtlinie
+            const g2 = ["get-messages", "write-message"].map(li);
+            if (g2.every(e => e && e.getBoundingClientRect().width > 0)) {
+              const a = g2[0].getBoundingClientRect(), z = g2[1].getBoundingClientRect();
+              const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(a.left, a.top, z.right - a.left, a.height + 6), 2, "white");
+              const c2 = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); c2.width = bm.width; c2.height = bm.height;
+              const x2 = c2.getContext("2d"); x2.drawImage(bm, 0, 0);
+              const px = (x, y) => { const v = x2.getImageData(Math.round(x * 2), Math.round(y * 2), 1, 1).data; return Math.round((v[0] + v[1] + v[2]) / 3); };
+              const H = a.height, j1 = z.left - a.left;
+              // Mitte des ersten Stücks, links vom Stoß, Stoß, rechts vom Stoß, Mitte des zweiten Stücks; je 2, 3 und 4 px
+              // unter der Unterkante
+              out.shadowRows = [2, 3, 4].map(dy => [j1 / 2, j1 - 0.5, j1, j1 + 0.5, j1 + z.width / 2].map(x => px(x, H + dy - 0.25)));
+              const mid = j1 / 2 + 6;
+              out.top = { edge: px(mid, 0.25), lite: px(mid, 1.25), face: px(mid, 8), bottom: px(mid, H - 0.25), side: px(0.25, H / 2),
+                          dark: w.matchMedia("(prefers-color-scheme: dark)").matches };
+            }
+            // dieselbe Kante an Seitenleisten-Knopf und Filter | Mehr im Listenkopf (A+ dunkel, 9.12.2026)
+            out.others = {};
+            for (const [k, e] of [["pin", d.getElementById("spacesPinnedButton")], ["tools", d.querySelector("#mcListHeader .mc-lh-tools")]]) {
+              const r = e?.getBoundingClientRect(); if (!r?.width) { out.others[k] = null; continue; }
+              const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(r.left, r.top, r.width, r.height), 2, "white");
+              const c3 = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); c3.width = bm.width; c3.height = bm.height;
+              const x3 = c3.getContext("2d"); x3.drawImage(bm, 0, 0);
+              const q = (x, y) => { const v = x3.getImageData(Math.round(x * 2), Math.round(y * 2), 1, 1).data; return Math.round((v[0] + v[1] + v[2]) / 3); };
+              // (oben in der Mitte: nur dort ist die Kante gerade, Symbol und Trennstrich beginnen tiefer)
+              // (die Box kann um einen Bruchteil versetzt liegen: Kante = erste Bildzeile von oben, die sich von der Leiste
+              // abhebt, Lichtzeile 1 px darunter; Ende ebenso von links)
+              const cx = r.width / 2, cy = r.height / 2;
+              const firstY = [0.25, 0.75, 1.25].find(y => Math.abs(q(cx, y) - q(cx, 5)) >= 20) ?? 0.25;
+              const firstX = [0.25, 0.75, 1.25].find(x => Math.abs(q(x, cy) - q(5, cy)) >= 20) ?? 0.25;
+              out.others[k] = { edge: q(cx, firstY), lite: q(cx, firstY + 1), face: q(cx, 5), side: q(firstX, cy), y0: firstY };
+            }
             const dot = e => { const a = cs(e, "::after"); return { op: a.opacity, w: a.width, h: a.height, sh: a.boxShadow, bg: a.backgroundColor }; };
             const lockH = async (l, on, act) => { const b = l.querySelector("button");
               for (const e of [l, b]) for (const c of act ? [":hover", ":active"] : [":hover"]) on ? InspectorUtils.addPseudoClassLock(e, c) : InspectorUtils.removePseudoClassLock(e, c);
@@ -19566,27 +20227,149 @@ def run_checks(m, version, profile, results):
             // ohne gewählte Mail: Antworten-Kapsel gesperrt und flach, Verfassen bleibt plastisch
             const a3 = await toMail(); a3.threadTree.selectedIndex = -1;
             await bis(() => li("reply").querySelector("button").disabled, "Antworten gesperrt", 4000); await ruhig(300);
-            out.off = { reply: look(li("reply")), write: look(li("write-message")) };
+            out.off = { reply: look(li("reply")), write: look(li("write-message")), replyOver: cs(li("reply"), "::before").boxShadow };
+            if (__SHOT__) { const tb = d.getElementById("unifiedToolbarContent").getBoundingClientRect();
+              const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(tb.left, tb.top - 4, Math.min(tb.width, 900), tb.height + 10), 2, "white");
+              const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+              cv.getContext("2d").drawImage(bm, 0, 0); out.png = cv.toDataURL("image/png").split(",")[1];
+              out.dark = w.matchMedia("(prefers-color-scheme: dark)").matches; }
             return out;
-          } finally { w.resizeTo(oldW, oldH); await ruhig(300); }""")
+          } finally { w.resizeTo(oldW, oldH); await ruhig(300); }""".replace("__SHOT__", "true" if os.environ.get("HALO_SHOTS") else "false"))
+        save_shots({"leiste": res.pop("png", None)}, "kapseln-mail", res.get("dark"))
         if res.get("missing"):
             return False, f"Toolbar-Knöpfe fehlen {res}"
         rest, off = res["rest"], res["off"]
-        lit = lambda o: o["img"].count("linear-gradient") >= 3 and o["sh"] != "none" and rgba_alpha(o["bg"]) == 0
-        edges = lambda o: o["sh"].count("inset")
-        ok_rest = (all(lit(o) for o in rest.values()) and edges(rest["get-messages"]) == 1 and edges(rest["write-message"]) == 1
-                   and edges(rest["move-to"]) == 2 and edges(res["mid"]) == 0)
+        # Fläche: zwei Verläufe (Glanz über Grundfarbe), am Stück kein Schatten; ganze Kapsel: zwei innere, zwei äußere
+        face = lambda o: o["img"].count("linear-gradient") == 2 and rgba_alpha(o["bg"]) == 0
+        whole = lambda sh: sh.count("inset") == 2 and len(re.findall(r"rgba?\(|color\(", sh)) == 4
+        mid = res.get("mid")
+        ok_rest = (all(face(o) for o in rest.values()) and (mid is None or (face(mid) and mid["sh"] == "none")) and rest["get-messages"]["sh"] == "none"
+                   and rest["write-message"]["sh"] == "none" and whole(rest["move-to"]["sh"]))
+        ov = res.get("over") or {}
+        # (eine gesperrte Kapsel ist flach, ihre Auflage ohne Schatten; Abrufen | Verfassen ist immer bereit)
+        ok_over = (set(ov) == {"get-messages", "reply", "archive"} and not ov["get-messages"]["off"]
+                   and all(o["content"] not in ("none", "normal") and abs(o["w"] - o["sum"]) <= 0.5 and (whole(o["sh"]) or (o["off"] and o["sh"] == "none"))
+                           and o["z"] == "1" for o in ov.values()))
         seam = res["seam"]
         ok_seam = bool(seam) and max(seam) - min(seam) <= 4
+        rows, top = res.get("shadowRows") or [], res.get("top") or {}
+        # Schatten durchgehend: je Zeile unter der Kante Stoß und Mitte gleich (±2) und sichtbar (dunkler als Weiß)
+        ok_shadow = len(rows) == 3 and all(max(r) - min(r) <= 2 for r in rows) and min(rows[0]) < 250
+        # hell: feine Kante zuoberst, dunkler als die Lichtlinie darunter; dunkel (A+, Wunsch des Maintainers über designer,
+        # 9.12.2026): Innenkante rundum etwa 112 (oben wie am Ende, ±6), darunter Lichtzeile etwa 88 (±6), Kante mindestens
+        # 20 über der Fläche; der frühere helle Strich nur oben (145, am Ende 89) ist rot
+        aplus_px = lambda t: bool(t) and t["edge"] - t["face"] >= 20 and abs(t["edge"] - 112) <= 6 and abs(t["side"] - t["edge"]) <= 6 and abs(t["lite"] - 88) <= 6
+        oth = res.get("others") or {}
+        ok_top = bool(top) and ((aplus_px(top) and all(aplus_px(oth.get(k)) for k in ("pin", "tools"))) if top.get("dark")
+                                else top["lite"] - top["edge"] >= 20)
         h, pr, mv, rd = res["hover"], res["press"], res["move"], res["restDot"]
         ok_hover = (rd["op"] == "0" and h["op"] == "1" and h["w"] == "32px" and h["h"] == "32px" and "inset" in h["sh"] and h["sh"].count("rgba") >= 2
                     and res["hoverBtn"].startswith("radial-gradient") and "inset" in pr["sh"] and pr["sh"].count("rgba") == 1
                     and mv["op"] == "1" and mv["w"] == f"{mv['liW'] - 6}px" and mv["h"] == "32px" and rgba_alpha(mv["bg"]) > 0 and rgba_alpha(mv["btn"]) == 0)
         ok_off = (off["reply"]["img"] == "none" and off["reply"]["sh"] == "none" and same_color(off["reply"]["bg"], res["control"])
-                  and lit(off["write"]))
-        return (ok_rest and ok_seam and ok_hover and ok_off,
-                f"ruhe={ok_rest} stoß={ok_seam} maus={ok_hover} gesperrt={ok_off} {res}")
-    check("Kapseln: Mail-Symbolleiste plastisch (helle Fläche, Lichtkante, leiser Schatten, Stöße ohne Strich), unter der Maus Kreis mit Lichtkante, gedrückt ohne Licht, gesperrt flach", capsule_plastic, results)
+                  and off["replyOver"] == "none" and face(off["write"]))
+        return (ok_rest and ok_over and ok_seam and ok_shadow and ok_top and ok_hover and ok_off,
+                f"ruhe={ok_rest} auflage={ok_over} stoß={ok_seam} schatten={ok_shadow} kante-oben={ok_top} maus={ok_hover} gesperrt={ok_off} {res}")
+    check("Kapseln: Mail-Symbolleiste plastisch als ein Stück (helle Fläche, Kante rundum auch oben sichtbar, Lichtlinie, Schatten unter den Stößen durchgehend, Stöße ohne Strich), unter der Maus Kreis mit Lichtkante, gedrückt ohne Licht, gesperrt flach", capsule_plastic, results)
+
+    def capsule_dot_centered():
+        # Kreis unter der Maus und gedrückt sitzt mittig auf dem Symbol (Mangel des Maintainers 9.12.2026: „der graue
+        # kreis ist um ein paar pixel zu weit nach unten versetzt“, Bild: Filter | … im Listenkopf). Gemessen am Bild
+        # (Maßstab 4) was das Auge sieht: Kreis = alles, was sich gegenüber der Ruhe ändert (Fläche, Lichtkante,
+        # Schatten), Symbol = Pixel der Glyphe; beides je ohne das andere (Symbol per Stilblatt unsichtbar).
+        # Abstand Kreis-Oberkante zu Glyphe und Glyphe zu Kreis-Unterkante gleich (±0,5 px), Mitte Kreis gegen Mitte
+        # Glyphe ±0,25 px; Mail-Symbolleiste, Listenkopf, Seitenleisten-Knopf und Verfassen-Leiste, hell und dunkel
+        # Ausgangszustand merken: die Prüfung öffnet eine Mail im Ordner Lesen und stellt das Fenster breit – danach wieder wie
+        # vorher (eine offen gelassene Mail hielt über die Mindestbreite des Fensters folgende Prüfungen auf 1518 statt 1280 px)
+        start = m.js("const a3 = tm.currentAbout3Pane; return { b: w.outerWidth, h: w.outerHeight, ordner: a3?.gFolder?.URI || null, auswahl: a3?.gDBView?.numSelected || 0 };")
+        res = m.js("""{ const { MailServices: MS } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MS.accounts.localFoldersServer; } catch { MS.accounts.createLocalMailAccount(); await ruhig(500); }
+          if (!MS.accounts.allIdentities.length) { const acc = MS.accounts.findAccountForServer(MS.accounts.localFoldersServer);
+            const id = MS.accounts.createIdentity(); id.fullName = "Halo Test"; id.email = "halo@example.invalid"; acc.addIdentity(id); } }
+        """ + MESSAGE_JS + KREIS_JS + """
+          const oldW = w.outerWidth; w.resizeTo(1920, w.outerHeight);
+          try {
+            await bis(() => d.querySelector('#unifiedToolbarContent > li[item-id="delete"]')?.getBoundingClientRect().width > 0, "Löschen sichtbar", 4000); await ruhig(300);
+            const out = {};
+            const li = id => d.querySelector(`#unifiedToolbarContent > li[item-id="${id}"]`);
+            // (Symbole mit in sich mittiger Glyphe; der Stift von Verfassen sitzt selbst ±0,4 px schief im Symbol)
+            for (const id of ["delete", "archive"]) { const l = li(id), b = l?.querySelector("button");
+              if (b && !b.disabled) out[id] = await kreis(w, l, b.querySelector(".button-icon"), [l, b]); }
+            for (const k of ["filter", "more"]) { const b = d.querySelector(`#mcListHeader .mc-lh-tools > .mc-lh-${k}`);
+              if (b?.getBoundingClientRect().width) out[k] = await kreis(w, b.parentNode, b, [b]); }
+            const pin = d.getElementById("spacesPinnedButton");
+            if (pin?.getBoundingClientRect().width) out.pin = await kreis(w, pin, pin.querySelector(".toolbarbutton-icon"), [pin]);
+            out.dark = w.matchMedia("(prefers-color-scheme: dark)").matches;
+            return out;
+          } finally { w.resizeTo(oldW, w.outerHeight); await ruhig(300); }""")
+        res2 = m.js(COMPOSE_CHECK_JS + KREIS_JS + r"""
+          return await withCompose({}, async (cw, cd) => { const out = {};
+            // einzelne Kapsel (Adressbuch) und geteilte (Speichern: Kreis auf der linken Hälfte)
+            for (const id of ["button-contacts", "button-save"]) { const b = cd.getElementById(id);
+              if (!vis(b) || b.disabled) continue;
+              const half = b.getAttribute("is") == "toolbarbutton-menu-button" ? b.querySelector(".toolbarbutton-menubutton-button") : null;
+              out[id] = await kreis(cw, b, (half || b).querySelector(".toolbarbutton-icon"), half ? [b, half] : [b]); }
+            return out; });""")
+        res.update({"c:" + k: v for k, v in (res2 or {}).items()})
+        # Hauptfenster wieder nach vorn (nach dem Verfassen-Fenster blieb unter Linux das Menü Ansicht → Vorschauzeilen
+        # einer späteren Prüfung gesperrt)
+        m.js("w.focus(); await until(() => Services.focus.activeWindow == w, 3000); await ruhig(300); return 1;")
+        m.js(f"""const s = {json.dumps(start)}; const a3 = await toMail();
+          if (!s.auswahl) {{ a3.threadTree.selectedIndex = -1; await bis(() => !a3.gDBView?.numSelected, "Auswahl aufgehoben", 3000); }}
+          if (s.ordner && a3.gFolder?.URI != s.ordner) {{ a3.displayFolder(s.ordner); await bis(() => a3.gFolder?.URI == s.ordner, "Ordner wie vorher", 6000); }}
+          // (Mindestbreite des Fensters folgt der Ansicht über einen ResizeObserver: erst warten, bis sie die alte Breite zulässt)
+          await bis(() => (parseFloat(d.documentElement.style.minWidth) || 0) <= s.b, "Mindestbreite frei", 3000);
+          await groesse(s.b, s.h); return [w.outerWidth, w.outerHeight];""")
+        # (Archivieren nur, wenn sichtbar und bereit: nach anderen Prüfungen ist es je nach Ordner gesperrt)
+        need = {"delete", "filter", "more", "pin", "c:button-contacts", "c:button-save"}
+        bad = []
+        for k, v in res.items():
+            if k == "dark":
+                continue
+            for st in ("maus", "gedrueckt"):
+                s = (v or {}).get(st) or {}
+                if not (s.get("oben") is not None and abs(s["oben"] - s["unten"]) <= 0.5 and abs(s["mitte"]) <= 0.25):
+                    bad.append(f"{k}/{st}")
+        ok = need <= set(res) and not bad
+        return ok, f"abweichend={bad} {res}"
+    check("Knöpfe: Kreis unter der Maus und gedrückt mittig auf dem Symbol, oben und unten gleicher Abstand (Mail-Symbolleiste, Listenkopf, Seitenleisten-Knopf, Verfassen)", capsule_dot_centered, results)
+
+    def capsule_shadow_values():
+        # Äußerer Schatten der Kapseln in der Form von --mt-cap-shadow (designer 9.12.2026, Abnahme I6FHI): harte
+        # Kontaktlinie 1 px und weicher Teil mit Streuung = −Unschärfe. Gemessen an Abrufen | Verfassen (immer bereit),
+        # Maßstab 2, Grauwert (Mittel aus R, G, B) 2, 3 und 4 px unter der Unterkante je an der Mitte beider Stücke und
+        # links, am und rechts vom Stoß: hell etwa 245/250/253, dunkel 27/29/29 (je ±3), je Zeile Stoß und Mitte gleich (±2)
+        res = m.js("""{ const { MailServices: MS } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          try { MS.accounts.localFoldersServer; } catch { MS.accounts.createLocalMailAccount(); await ruhig(500); }
+          if (!MS.accounts.allIdentities.length) { const acc = MS.accounts.findAccountForServer(MS.accounts.localFoldersServer);
+            const id = MS.accounts.createIdentity(); id.fullName = "Halo Test"; id.email = "halo@example.invalid"; acc.addIdentity(id); } }
+          await toMail();
+          const li = id => d.querySelector(`#unifiedToolbarContent > li[item-id="${id}"]`);
+          const g2 = ["get-messages", "write-message"].map(li);
+          if (!g2.every(e => e)) return { missing: true };
+          const oldW = w.outerWidth, oldH = w.outerHeight;
+          w.resizeTo(1920, oldH);
+          await bis(() => g2.every(e => !e.hasAttribute("mc-squeezed") && e.getBoundingClientRect().width > 0), "Kapsel sichtbar", 4000);
+          try {
+            await ruhig(300);
+            const a = g2[0].getBoundingClientRect(), z = g2[1].getBoundingClientRect();
+            const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(a.left, a.top, z.right - a.left, a.height + 6), 2, "white");
+            const c2 = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); c2.width = bm.width; c2.height = bm.height;
+            const x2 = c2.getContext("2d"); x2.drawImage(bm, 0, 0);
+            const px = (x, y) => { const v = x2.getImageData(Math.round(x * 2), Math.round(y * 2), 1, 1).data; return Math.round((v[0] + v[1] + v[2]) / 3); };
+            const H = a.height, j1 = z.left - a.left;
+            const rows = [2, 3, 4].map(dy => [j1 / 2, j1 - 0.5, j1, j1 + 0.5, j1 + z.width / 2].map(x => px(x, H + dy - 0.25)));
+            return { rows, dark: w.matchMedia("(prefers-color-scheme: dark)").matches,
+                     sh: w.getComputedStyle(g2[0], "::before").boxShadow };
+          } finally { w.resizeTo(oldW, oldH); await ruhig(300); }""")
+        if res.get("missing"):
+            return False, f"Toolbar-Knöpfe fehlen {res}"
+        rows = res.get("rows") or []
+        soll = [27, 29, 29] if res.get("dark") else [245, 250, 253]
+        ok = (len(rows) == 3 and all(max(r) - min(r) <= 2 for r in rows)
+              and all(abs(v - s_) <= 3 for r, s_ in zip(rows, soll) for v in r))
+        return ok, f"soll={soll} (2/3/4 px) ist={rows} {res.get('sh')}"
+    check("Kapseln: Schatten unter der Kapsel als ein Stück wie --mt-cap-shadow, 2/3/4 px unter der Kante hell 245/250/253 und dunkel 27/29/29 (±3), an Stoß und Mitte gleich", capsule_shadow_values, results)
 
     def buttons_plastic_spaces():
         # Plastische Knöpfe in allen Spaces (Knopf-Familie, 18.11.2026: „Unser neues plastisches design muss für alle
@@ -19597,7 +20380,17 @@ def run_checks(m, version, profile, results):
         # Hauptknopf mit Glanz. Zustände über InspectorUtils.addPseudoClassLock, nie anklicken
         res = m.js(r"""
           const cs = (e, p) => (e.ownerGlobal || w).getComputedStyle(e, p);
-          const look = e => e ? { img: cs(e).backgroundImage, sh: cs(e).boxShadow } : null;
+          // (am ersten Stück einer geteilten Kapsel zeichnet die Auflage ::before Kante und Schatten, Neu 2, 8.12.2026)
+          const look = e => e ? { img: cs(e).backgroundImage, sh: cs(e).boxShadow != "none" ? cs(e).boxShadow : cs(e, "::before").boxShadow } : null;
+          // geteilte Kapsel als ein Stück: Auflage am ersten Stück so breit wie beide, die Stücke selbst ohne Schatten
+          const shots = {};
+          const leiste = async name => { if (!__SHOT__) return; await ruhig(200); const r = d.getElementById("unifiedToolbarContent").getBoundingClientRect();
+            const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(r.left, r.top - 4, Math.min(r.width, 1100), r.height + 10), 2, "white");
+            const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+            cv.getContext("2d").drawImage(bm, 0, 0); shots[name] = cv.toDataURL("image/png").split(",")[1]; };
+          const pair = (a, b) => { a = li(a); b = li(b); if (!a || !b || !a.getBoundingClientRect().width || !b.getBoundingClientRect().width) return null;
+            return { w: Math.round(parseFloat(cs(a, "::before").width) * 2) / 2, sum: Math.round((a.getBoundingClientRect().width + b.getBoundingClientRect().width) * 2) / 2,
+                     sh: cs(a, "::before").boxShadow, own: [cs(a).boxShadow, cs(b).boxShadow] }; };
           const dot = (e, p = "::after") => { const a = cs(e, p); return { op: a.opacity, w: a.width, h: a.height, sh: a.boxShadow, bg: a.backgroundColor }; };
           const own = e => { const s = cs(e); return { op: "1", w: s.width, h: s.height, sh: s.boxShadow, bg: s.backgroundColor }; };
           const lock = async (els, on, act) => { for (const e of els) for (const c of act ? [":hover", ":active"] : [":hover"])
@@ -19612,10 +20405,18 @@ def run_checks(m, version, profile, results):
           try {
             await toMail(); await ruhig(400);
             const pin = d.getElementById("spacesPinnedButton");
-            out.pin = await states([pin], () => dot(pin));
+            out.pin = await states([pin], () => dot(pin)); out.dark = w.matchMedia("(prefers-color-scheme: dark)").matches;
             // Adressbuch: „+“ über der Kontaktliste (Kreis über ::after)
             tm.openTab("addressBookTab", {}); const plus = await bis(() => { const x = d.querySelector("#mcListHeader > .mc-lh-plus"); return x?.getBoundingClientRect().width && x; }, "Adressbuch-Plus", 6000); await ruhig(500);
             out.abPlus = await states([plus], () => dot(plus));
+            await leiste("adressbuch");
+            // eigene Anordnung mit „Neues Adressbuch | Neue Liste“ (die alte Vorgabe samt „Neuer Kontakt“ ersetzt die
+            // Erweiterung beim Start, darum ohne ihn): Kapsel als ein Stück
+            { const { getState, storeState } = ChromeUtils.importESModule("resource:///modules/CustomizationState.mjs"); const before = getState();
+              try { storeState({ ...before, addressbook: ["spacer", "create-address-book", "create-list", "spacer", "search-bar"] });
+                await bis(() => li("create-list")?.getBoundingClientRect().width, "Neue Liste in der Leiste", 6000); await ruhig(400);
+                out.abPair = pair("create-address-book", "create-list"); await leiste("adressbuch-paar");
+              } finally { storeState(before); await ruhig(600); } }
             const tt = d.getElementById("mcTodayToggle");
             out.today = tt && tt.getBoundingClientRect().width ? await states([tt], () => dot(tt)) : null;
             // Kalender: Umschalter und ‹ Today ›
@@ -19628,6 +20429,7 @@ def run_checks(m, version, profile, results):
             out.cal.next = await states([nextB], () => own(nextB));
             out.cal.todayB = await states([todayB], () => own(todayB));
             out.cal.todayB.h = todayB.getBoundingClientRect().height;
+            await leiste("kalender");
             const ne = li("new-event"); out.cal.plus = ne ? await states([ne, ne.querySelector("button")], () => dot(ne)) : null;
             // Aufgaben: Knopf ohne Teilung (Fenster öffnen) – Kreis über ::after
             tm.openTab("tasks", {}); await ruhig(1200);
@@ -19647,17 +20449,22 @@ def run_checks(m, version, profile, results):
             out.pref.press = look(pb); InspectorUtils.clearPseudoClassLocks(pb);
             tm.closeTab(tm.currentTabInfo);
           } finally { await toMail(); w.resizeTo(oldW, oldH); await ruhig(300); }
-          return out;""")
-        plastic = lambda o: bool(o) and o["img"].count("linear-gradient") >= 3 and "inset" in o["sh"]
+          out.shots = shots; out.dark = w.matchMedia("(prefers-color-scheme: dark)").matches;
+          return out;""".replace("__SHOT__", "true" if os.environ.get("HALO_SHOTS") else "false"))
+        save_shots(res.pop("shots", None), "kapseln-leiste", res.get("dark"))
+        plastic = lambda o: bool(o) and o["img"].count("linear-gradient") >= 2 and "inset" in o["sh"]
         lite = lambda sh: sh.startswith("rgba(255, 255, 255") and "inset" in sh
-        def circle(st, wpx="32px", hpx="32px"):
+        aplus = lambda o: o["img"].count("linear-gradient") == 2 and o["sh"].startswith("rgb(112, 112, 115) 0px 0px 0px 1px inset")
+        def circle(st, wpx="32px", hpx="32px", rest_ok=None):
             # Kapsel bleibt unter der Maus gleich, Kreis mit Lichtkante, gedrückt innerer Schatten ohne Licht
             h, p = st["hover"], st["press"]
-            return (plastic(st["rest"]) and st["hoverBox"] == st["rest"] and h["op"] == "1" and (wpx is None or h["w"] == wpx) and h["h"] == hpx
+            return ((rest_ok or plastic)(st["rest"]) and st["hoverBox"] == st["rest"] and h["op"] == "1" and (wpx is None or h["w"] == wpx) and h["h"] == hpx
                     and lite(h["sh"]) and "inset" in p["sh"] and not lite(p["sh"]))
         r = res
+        # dunkel A+ (Wunsch des Maintainers über designer, 9.12.2026): Seitenleisten-Knopf mit der Fläche der Kapseln
+        # (zwei Verläufe) und Innenkante rundum #707073 statt des Verlaufs mit hellem Strich oben
         ok = {
-            "pin": circle(r["pin"]),
+            "pin": circle(r["pin"], rest_ok=aplus if r.get("dark") else None),
             "adressbuch": circle(r["abPlus"]),
             "today": r["today"] is None or circle(r["today"]),
             "kalender": (plastic(r["cal"]["toggle"]) and plastic(r["cal"]["group"]) and "inset" in r["cal"]["sel"]["sh"]
@@ -19666,6 +20473,9 @@ def run_checks(m, version, profile, results):
                          and lite(r["cal"]["todayB"]["hover"]["sh"]) and not lite(r["cal"]["todayB"]["press"]["sh"])
                          and (r["cal"]["plus"] is None or circle(r["cal"]["plus"]))),
             "aufgaben": r["task"] is None or circle(r["task"]),
+            # (Neu 2: Auflage über beide Stücke, Schatten nicht je Stück)
+            "paare": all(p is None or (abs(p["w"] - p["sum"]) <= 0.5 and "inset" in p["sh"] and p["own"] == ["none", "none"])
+                         for p in (r.get("abPair"),)) and r.get("abPair") is not None,
             "chat": bool(r["chat"]) and r["chat"]["img"].startswith("radial-gradient") and "linear-gradient" in r["chat"]["img"] and "inset" in r["chat"]["sh"],
             "einstellungen": (lite(r["pref"]["ready"]["sh"]) and "inset" in r["pref"]["press"]["sh"] and not lite(r["pref"]["press"]["sh"])
                               and (not r["pref"]["off"] or not r["pref"]["off"]["dis"] or r["pref"]["off"]["sh"] == "none")),
@@ -20914,6 +21724,68 @@ def run_checks(m, version, profile, results):
             bad.append(f"schwebend {sw}")
         return not bad, f"{bad}; " + ", ".join(f"{k}={res[k]}" for k in namen + oben + ["kante", "kante10", "kante40", "abKante", "abKante10", "abKante40", "heuteKante", "heuteKante10", "heuteKante40", "innen", "ausLeiste"])
     check("Fenster: Kanten zwischen Bereichen mit leisem Schatten des höheren Bereichs (Seitenleiste, Mailliste auf Mail, Today-Pane und Kontaktliste auf Kontakt bis ganz oben durch die Toolbar-Zeile, Linie Mailliste/Mail und Kontaktliste/Kontakt oben wie unten, Adressbuch, Kalender, Einstellungen), innen an der Kachelspalte keiner, ausgeblendet und schwebend keiner", area_edges, results)
+
+    def float_rim_even():
+        # Schwebende Seitenleiste (GitHub #84): der rechte Rand sieht neben der Toolbar-Zeile und der Statusleiste
+        # (Flächen ::after und ::before der Bereiche-Leiste) und daneben (Ordnerliste .mc-float-pane) gleich aus.
+        # Gemessen je Gerätepunkt (drawSnapshot im Maßstab devicePixelRatio) die letzten 2 px vor dem Rand; vorher stand
+        # neben der Ordnerliste die helle Innenkante einen Punkt weiter innen vor der Linie der eingeblendeten Leiste, ein
+        # Absatz von der Toolbar-Zeile bis zur Statusleiste
+        def act(steps):
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"}, "actions": steps}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+        m.js(MAILLIST_JS + r"""
+          await showFolder(); w.resizeTo(1500, 900); await ruhig(800);
+          if (!w.gSpacesToolbar.isHidden) d.getElementById("spacesPinnedButton").click();
+          await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste aus", 3000);
+          await ruhig(600); return 1;""")
+        try:
+            act([{"type": "pointerMove", "x": 400, "y": 420, "origin": "viewport", "duration": 30},
+                 {"type": "pointerMove", "x": 1, "y": 420, "origin": "viewport", "duration": 30}])
+            res = m.js(r"""try { await bis(() => w.__mcSideFloatState?.() == "on", "schwebt", 3000); } catch {} await ruhig(500);
+              const a3 = tm.currentAbout3Pane, fp = a3.document.getElementById("folderPane"), dpr = w.devicePixelRatio;
+              // Die Leiste der Ordnerliste (über dem Inhalt, GitHub #76) blendet beim Einblenden der schwebenden Fläche
+              // kurz ein, wenn die Ordnerliste länger als die Fläche ist und gescrollt war; ihr Griff liegt dann auf den
+              // gemessenen Punkten vor dem Rand (Linux-CI nach vielen Prüfungen mit vielen Ordnern: [213, 244] statt
+              // [249, 252]). Gemessen wird die Kante, also erst, wenn die Leiste wieder ganz weg ist.
+              const ft = a3.document.getElementById("folderTree");
+              const teile = (n, tiefe = 0) => !n || tiefe > 4 ? [] : [...InspectorUtils.getChildrenForNode(n, true, false)].flatMap(c => [c, ...teile(c, tiefe + 1)]);
+              const leiste = () => teile(ft).find(n => n.localName == "scrollbar" && n.hasAttribute("vertical"));
+              const leisteZu = () => { const l = leiste(); return !l || (!l.hasAttribute("active") && Number(a3.getComputedStyle(l).opacity) == 0); };
+              const leisteVorher = leiste() ? [leiste().hasAttribute("active"), Number(a3.getComputedStyle(leiste()).opacity), ft.scrollTop, ft.scrollHeight > ft.clientHeight] : null;
+              try { await bis(leisteZu, "Leiste der Ordnerliste aus", 5000); } catch {}
+              const fr = a3.frameElement.getBoundingClientRect(), b = fp.getBoundingClientRect();
+              const rechts = Math.round(fr.left + b.right), top = fr.top + b.top, bot = fr.top + b.bottom;
+              const zeile = async y => { const bm = await w.browsingContext.currentWindowGlobal.drawSnapshot(new w.DOMRect(rechts - 2, Math.round(y), 3, 1), dpr, "magenta");
+                const c = new w.OffscreenCanvas(bm.width, bm.height), cx = c.getContext("2d"); cx.drawImage(bm, 0, 0);
+                const p = cx.getImageData(0, 0, bm.width, 1).data, v = [];
+                for (let i = 0; i < bm.width; i++) v.push(Math.round((p[i * 4] + p[i * 4 + 1] + p[i * 4 + 2]) / 3)); return v; };
+              return { an: w.__mcSideFloatState?.() == "on" && fp.classList.contains("mc-float-pane"), dpr, top, bot,
+                oben: top > 24 ? await zeile(top / 2) : null, // (unten knapp unter der Ordnerliste: weiter unten rundet sich die Ecke der Fläche)
+                unten: w.innerHeight - bot > 12 ? await zeile(bot + 4) : null,
+                mitte: await zeile(top + (bot - top) * 0.75), tief: await zeile(bot - 20), leisteVorher, leisteAus: leisteZu(),
+                // was 1,5 px vor dem Rand auf Höhe „mitte“ liegt (Herkunft eines abweichenden Punkts)
+                wasMitte: (() => { const y = top + (bot - top) * 0.75, e = a3.document.elementFromPoint(rechts - fr.left - 1.5, y - fr.top); if (!e) return null;
+                  const li = e.closest("li"), cs = a3.getComputedStyle(e), r = e.getBoundingClientRect();
+                  return [e.localName, e.id, String(e.className).slice(0, 60), li?.querySelector(".name")?.textContent || "", cs.backgroundColor, Math.round(r.right + fr.left), li?.classList.contains("selected") || false]; })() };""")
+        finally:
+            act([{"type": "pointerMove", "x": 900, "y": 420, "origin": "viewport", "duration": 30}])
+            m.js(r"""try { await bis(() => w.__mcSideFloatState?.() == "off", "weg", 2500); } catch {}
+              if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+                await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating && !tm.currentAbout3Pane.__mcAnimating, "Seitenleiste wieder da", 3000); }
+              await ruhig(400); return 1;""")
+        bad = []
+        if not res["an"] or not res["oben"]:
+            bad.append("schwebt nicht bzw. keine Fläche über der Ordnerliste")
+        else:
+            for n in ("mitte", "tief"):
+                for ref in ("oben", "unten"):
+                    # (nur die Punkte vor dem Rand: dahinter liegen Toolbar-Zeile, Liste und Statusleiste mit eigenem Grund)
+                    k = 2 * round(res["dpr"])
+                    if res[ref] and max(abs(a - b) for a, b in zip(res[n][:k], res[ref][:k])) > 3:
+                        bad.append(f"{n} {res[n]} statt wie {ref} {res[ref]}")
+        return not bad, f"{bad}; {res}"
+    check("Schwebende Seitenleiste: rechter Rand neben Toolbar-Zeile und Statusleiste und daneben gleich, kein Absatz der hellen Innenkante (GitHub #84)", float_rim_even, results)
 
     def today_head_tidy():
         # Today-Pane-Kopf aufgeräumt (Mac und Windows gleich): oben in der Zeile über der Pane nur der Today-Knopf links
@@ -23394,9 +24266,13 @@ Neu
           const P = "extensions.mailcards.hideCollectedAddresses", sc = ad.getElementById("sortContext");
           const item = await until(() => ad.getElementById("mcShowCollected"), 6000);
           const menuState = async () => {
+            // Hauptfenster erst aktiv machen: nach langen Auswahlen ist unter macOS kein Fenster aktiv
+            // (Services.focus.activeWindow null), openPopup öffnet das Menü dann nicht, „popupshowing“ kommt nie und der
+            // Eintrag bliebe an seiner Anfangsstelle hinter „Table Layout“ (gemessen 11.12.2026, Sammellauf Mac)
+            if (Services.focus.activeWindow != w) { w.focus(); await bis(() => Services.focus.activeWindow == w, "Fenster aktiv", 3000); }
             const shown = new Promise(r => sc.addEventListener("popupshown", r, { once: true }));
-            sc.openPopup(ad.getElementById("cards"), "after_start"); await Promise.race([shown, wait(3000)]); await ruhig(200);
-            const st = { checked: item.hasAttribute("checked"), shown: !item.hidden, label: item.getAttribute("label"),
+            sc.openPopup(ad.getElementById("cards"), "after_start"); const offen = await Promise.race([shown.then(() => true), wait(3000).then(() => false)]); await ruhig(200);
+            const st = { offen, checked: item.hasAttribute("checked"), shown: !item.hidden, label: item.getAttribute("label"),
               prev: item.previousElementSibling?.id,
               view: (() => { let e = item.previousElementSibling; while (e && e.localName != "menucaption") e = e.previousElementSibling; return e?.getAttribute("mc-section"); })() };
             const hid = new Promise(r => sc.addEventListener("popuphidden", r, { once: true }));
@@ -23418,7 +24294,8 @@ Neu
         off, on = res.get("menuOff") or {}, res.get("menuOn") or {}
         ok = (res["uid"] and res["hidden"] and res["pab"] and res.get("shownByMenu") and res.get("hiddenAgain")
               and off.get("shown") and off.get("checked") is False and on.get("checked") is True and res.get("name") and res["name"] in (off.get("label") or "")
-              and off.get("view") == "view" and off.get("prev") in ("mcShowPersonalBook", "mcHideDuplicates"))
+              and off.get("view") == "view" and off.get("prev") in ("mcShowPersonalBook", "mcHideDuplicates")
+              and off.get("offen") is True and on.get("offen") is True)
         return ok, f"{res}"
     check("Adressbuch: „Collected Addresses“ nicht in der Seitenleiste, Einblenden über das „…“-Menü der Kontaktliste", collected_hidden, results)
 
@@ -24134,6 +25011,21 @@ Neu
           return out;""")
         return res["loaded"] and res["hidden"] and res["letters"] == "BN", f"{res}"
     check("Adressbuch: wiederverwendete Kontaktzeile zeigt bei defektem Foto die eigenen Initialen", ab_avatar_recycle, results)
+
+    def ab_header_edge():
+        # alle Abschnittstitel der Seitenleisten an einer Kante x = 16 (Maintainer 6.12.2026, „variante a find ich gut.“):
+        # „Address Books“ wie „Favourites“ in der Mail und „Calendars“ im Kalender, in jeder Dichte
+        res = m.js(OPEN_BOOKS_JS + r"""
+          const ad = cw.document, out = {};
+          const x = () => { const h = ad.getElementById("mcBooksHeader"), r = ad.createRange(); r.selectNodeContents(h);
+                            return Math.round(r.getBoundingClientRect().left - ad.getElementById("booksPane").getBoundingClientRect().left); };
+          const dens = Services.prefs.getIntPref("mail.uidensity", 1);
+          for (const [n, v] of [["normal", 1], ["kompakt", 0], ["touch", 2]]) { Services.prefs.setIntPref("mail.uidensity", v); await ruhig(400); out[n] = x(); }
+          Services.prefs.setIntPref("mail.uidensity", dens); await ruhig(300);
+          tm.closeTab(abTab); await toMail();
+          return out;""")
+        return all(abs((res.get(k) or -99) - 16) <= 1 for k in ("normal", "kompakt", "touch")), f"{res}"
+    check("Adressbuch: „Address Books“ an der Kante aller Abschnittstitel (x = 16) in jeder Dichte", ab_header_edge, results)
 
     def ab_focus_hidden_search():
         # Thunderbird fokussiert sein (bei uns ausgeblendetes) Suchfeld über der Liste,
@@ -32390,6 +33282,95 @@ Neu
     check("Nachrichtenfenster: beim Überfahren jeder Knopf mit grauem Kreis mittig hinter dem Symbol, kein Rechteck; "
           "Stern wie in der Mail-Toolbar; Trennstriche nur neben dem Knopf unter der Maus weg", message_window_hover_dots, results)
 
+    def message_window_capsules_whole():
+        # Kapseln C „Neu 2“ als ein Stück auch im Mailkopf (E53, Maintainer 8.12.2026: „variante neu 2 bitte inklusive dem
+        # durchgehendem schatten bei allen kapseln …“): im eigenen Fenster malt jedes Stück nur die Fläche, Kante,
+        # Lichtlinie und Schatten liegen als Ausschnitt einer durchgehenden Kapsel darüber. Gemessen am Bild (Maßstab 2,
+        # Grauwert): 2, 3 und 4 px unter der Unterkante an Mitte, Stoß und daneben gleich (±2), 3 px unter der Oberkante
+        # an Stoß und Mitte gleich (kein Kantenstrich am Stoß), oben die feine Kante sichtbar (hebt sich ≥ 10 ab).
+        # Im Lesefenster (nur Knöpfe anderer Erweiterungen) dieselbe Fläche und Kante an der Leiste selbst
+        res = m.js(MESSAGE_JS + r"""
+          const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+          let hdr = null;
+          for (const f of MailServices.accounts.localFoldersServer.rootFolder.descendants) {
+            for (const h of f.messages) if (h.mime2DecodedSubject.includes("Treffen am Donnerstag")) { hdr = h; break; }
+            if (hdr) break; }
+          if (!hdr) return { mail: false };
+          const p3 = await toMail(), md3 = p3.messageBrowser.contentDocument, tb3 = md3.getElementById("header-view-toolbar");
+          const out = { pane: tb3 ? { img: md3.defaultView.getComputedStyle(tb3).backgroundImage, sh: md3.defaultView.getComputedStyle(tb3).boxShadow } : null };
+          MailUtils.openMessageInNewWindow(hdr);
+          const mw = await until(() => [...Services.wm.getEnumerator("mail:messageWindow")].find(x => x.document.readyState == "complete"), 8000);
+          try {
+            await until(() => mw.document.title.includes("Treffen"), 6000);
+            for (let i = 0; i < 4 && Services.focus.activeWindow != mw; i++) { mw.focus(); await until(() => Services.focus.activeWindow == mw, 3000); }
+            await ruhig(1500);
+            const br = mw.document.getElementById("messageBrowser"), md = br.contentDocument, mwin = md.defaultView;
+            const bar = md.getElementById("header-view-toolbar");
+            for (const e of bar.querySelectorAll("[disabled]")) e.removeAttribute("disabled");
+            await ruhig(300);
+            const vis = id => { const e = md.getElementById(id); return e && !e.hidden && e.getBoundingClientRect().width > 0 ? e : null; };
+            const groups = [["hdrArchiveButton", "hdrTrashButton", "hdrJunkButton"], ["hdrReplyToSenderButton", "hdrSmartReplyButton", "hdrForwardButton"]]
+              .map(g => g.map(vis).filter(Boolean));
+            const o = br.getBoundingClientRect(), dpr = mw.devicePixelRatio || 1, snap = v => Math.round(v * dpr) / dpr;
+            out.groups = [];
+            for (const g of groups) {
+              if (g.length < 2) { out.groups.push({ ids: g.map(e => e.id), short: true }); continue; }
+              const a = g[0].getBoundingClientRect(), z = g[g.length - 1].getBoundingClientRect();
+              const x0 = snap(o.left + a.left), y0 = snap(o.top + a.top);
+              const bm = await mw.browsingContext.currentWindowGlobal.drawSnapshot(new mw.DOMRect(x0, y0, z.right - a.left, a.height + 12), 2, "white");
+              const cv = mw.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = bm.width; cv.height = bm.height;
+              const cx = cv.getContext("2d", { willReadFrequently: true }); cx.drawImage(bm, 0, 0);
+              const px = (x, y) => { const v = cx.getImageData(Math.round(x * 2), Math.round(y * 2), 1, 1).data; return Math.round((v[0] + v[1] + v[2]) / 3); };
+              const H = a.height, joints = [];
+              for (let i = 1; i < g.length; i++) {
+                const l = g[i - 1].getBoundingClientRect(), r = g[i].getBoundingClientRect(), j = r.left - a.left;
+                const xs = [l.left - a.left + l.width / 2, j - 0.5, j, j + 0.5, j + r.width / 2];
+                joints.push({ at: g[i].id, below: [2, 3, 4].map(dy => xs.map(x => px(x, H + dy - 0.25))), top: xs.map(x => px(x, 3)),
+                             ground: px(xs[2], H + 11.5) });
+              }
+              const m1 = g[1].getBoundingClientRect(), mx = m1.left - a.left + m1.width / 2;
+              const firstY = [0.25, 0.75, 1.25].find(y => Math.abs(px(mx, y) - px(mx, 5)) >= 10);
+              out.groups.push({ ids: g.map(e => e.id), joints, edge: { y: firstY ?? null, edge: px(mx, firstY ?? 0.25), face: px(mx, 5) },
+                                pieceShadow: g.map(e => mwin.getComputedStyle(e).boxShadow), over: mwin.getComputedStyle(g[0], "::before").boxShadow,
+                                png: __SHOT__ ? cv.toDataURL("image/png").split(",")[1] : null });
+            }
+            out.dark = mwin.matchMedia("(prefers-color-scheme: dark)").matches;
+          } finally { mw.close(); w.focus(); }
+          await ruhig(300);
+          return out;""".replace("__SHOT__", "true" if os.environ.get("HALO_SHOTS") else "false"))
+        if res.get("mail") is False:
+            return False, "Testmail fehlt"
+        shots = {}
+        bad = []
+        for k, gr in enumerate(res.get("groups") or []):
+            png = gr.pop("png", None)
+            if png:
+                shots[f"gruppe{k + 1}"] = png
+            if gr.get("short"):
+                bad.append(f"Gruppe {gr.get('ids')} zu kurz"); continue
+            for jt in gr["joints"]:
+                if not all(max(r) - min(r) <= 2 for r in jt["below"]):
+                    bad.append(f"Schatten am Stoß vor {jt['at']}: {jt['below']}")
+                # (Schatten überhaupt da: hell 2 px unter der Kante mindestens 3 dunkler als der Grund 11,5 px darunter
+                # (gemessen 244 gegen 255), vorher schnitt overflow der Leiste ihn ab; dunkel ist er auf dem dunklen
+                # Grund fürs Bild kaum messbar (29 gegen 30, Mail-Symbolleiste ebenso), dort nur Stoß und Mitte gleich)
+                if not res.get("dark") and not all(jt["ground"] - v >= 3 for v in jt["below"][0]):
+                    bad.append(f"kein Schatten am Stoß vor {jt['at']}: {jt['below'][0]} Grund {jt['ground']}")
+                if max(jt["top"]) - min(jt["top"]) > 2:
+                    bad.append(f"Kante am Stoß vor {jt['at']}: {jt['top']}")
+            e = gr["edge"]
+            if e["y"] is None:
+                bad.append(f"Kante oben unsichtbar {e}")
+            if any(s != "none" for s in gr["pieceShadow"]) or gr["over"].count("inset") != 2:
+                bad.append(f"Schatten je Stück {gr['pieceShadow']} Auflage {gr['over']}")
+        save_shots(shots, "kapseln-mailkopf-fenster", res.get("dark"))
+        p = res.get("pane") or {}
+        if not (p.get("img", "").count("linear-gradient") == 2 and p.get("sh", "").count("inset") == 2):
+            bad.append(f"Lesefenster: {p}")
+        return not bad, "; ".join(bad) or f"{res}"
+    check("Kapseln: Mailkopf im eigenen Fenster als ein Stück (Schatten unter den Stößen durchgehend, kein Kantenstrich am Stoß, "
+          "Kante oben sichtbar), Knöpfe anderer Erweiterungen im Lesefenster in derselben Kapsel", message_window_capsules_whole, results)
+
     def calendar_list_light():
         # Kalenderliste (Kalender und Aufgaben): Haken je Modus einheitlich, hell weiß und dunkel #1E1E1E, auch bei Gelb und
         # sehr blassen Farben; nicht angehakt volles Farbkästchen ohne Haken; feiner dunkler Rand bleibt (Vorlagen 20.11.2026)
@@ -32562,6 +33543,66 @@ Neu
         ok = e[0] > 200 and e[1] > 170 and e[2] < 80
         return ok, f"{res}"
     check("Absenderbilder: Website-Icon mit eigener Scheibe füllt den Profilkreis (kein weißer Ring)", site_icon_disc, results)
+
+    def tile_logo_bigger():
+        # Absenderbild (Variante A): Logo, das selbst eine Kachel mit runden Ecken ist (dunkle Kachel mit andersfarbigem
+        # Streifen unten, erfunden), kommt so groß in den Kreis, dass die Ecken den Kreisrand berühren (ρ 0,22: ca. 81 %
+        # statt 69 %, ohne breiten weißen Ring). Alles andere bleibt wie bisher: eckige Kachel, Zeichen ohne Fläche,
+        # Scheibe mit Streifen, Foto. Neu zugeschnitten wird über n: 2 → n: 4 (gespeicherte Logos).
+        res = m.js('''
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const g = ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global;
+          return JSON.parse(await Cu.evalInSandbox(`(async () => {
+            const svg = body => "data:image/svg+xml;charset=utf-8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 100 100">' + body + '</svg>');
+            const FAELLE = {
+              kachel: svg('<defs><clipPath id="c"><rect x="10" y="10" width="80" height="80" rx="17.6"/></clipPath></defs><g clip-path="url(#c)"><rect x="10" y="10" width="80" height="80" fill="#1b1d22"/><rect x="10" y="78" width="80" height="12" fill="#2a6df4"/></g><circle cx="50" cy="44" r="14" fill="#eee"/>'),
+              eckig: svg('<rect x="10" y="10" width="80" height="80" fill="#1b1d22"/><rect x="10" y="78" width="80" height="12" fill="#2a6df4"/><circle cx="50" cy="44" r="14" fill="#eee"/>'),
+              zeichen: svg('<circle cx="50" cy="50" r="20" fill="#e33"/><rect x="45" y="30" width="10" height="40" fill="#111"/>'),
+              scheibe: svg('<defs><clipPath id="c"><circle cx="50" cy="50" r="40"/></clipPath></defs><g clip-path="url(#c)"><rect x="10" y="10" width="80" height="80" fill="#1b1d22"/><rect x="10" y="68" width="80" height="22" fill="#2a6df4"/></g>'),
+              foto: svg('<rect width="50" height="50" fill="#d33"/><rect x="50" width="50" height="50" fill="#3d3"/><rect y="50" width="50" height="50" fill="#33d"/><rect x="50" y="50" width="50" height="50" fill="#dd3"/>'),
+            };
+            const win = Services.wm.getMostRecentWindow("mail:3pane");
+            const ar = new AvatarResolver(() => win);
+            const out = {};
+            for (const [name, src] of Object.entries(FAELLE)) {
+              const neu = await ar.normalize(src);
+              const img = new win.Image(); await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = neu; });
+              const c = win.document.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); c.width = c.height = 100;
+              const ctx = c.getContext("2d"); ctx.drawImage(img, 0, 0, 100, 100);
+              const px = (x, y) => Array.from(ctx.getImageData(x, y, 1, 1).data.slice(0, 3));
+              // 12 %% unter dem oberen Rand: Kachel (ca. 9 %% Rand) schon da, Motiv auf 69 %% (15,5 %% Rand) noch nicht
+              out[name] = { oben12: px(50, 12), oben6: px(50, 6), unveraendert: neu == src };
+            }
+            // gespeichertes Logo aus 3.45 (n: 2, zugeschnitten): einmal neu holen; mit n: 4 aus dem Speicher
+            const stored = {};
+            ar.cache = { loaded: Promise.resolve(), get: k => stored[k], set: (k, v) => { stored[k] = v; } };
+            let geholt = 0;
+            ar.bimi = async () => null;
+            ar.siteIcon = async () => { geholt++; return { src: FAELLE.kachel, small: false, source: "Website" }; };
+            stored["halo-alt.example"] = { src: "data:image/png;base64,AAAA", small: false, n: 2, source: "Website", t: Date.now() };
+            await ar.domainLogo("halo-alt.example", "halo-alt.example");
+            out.neuGeholt = geholt == 1 && stored["halo-alt.example"].n == 4;
+            await ar.domainLogo("halo-alt.example", "halo-alt.example");
+            out.dannSpeicher = geholt == 1;
+            return JSON.stringify(out);
+          })()`, g));''' % ADDON_ID)
+        dunkel = lambda c: sum(c) < 250
+        weiss = lambda c: min(c) > 235
+        k, e, z, s, f = (res.get(n) or {} for n in ("kachel", "eckig", "zeichen", "scheibe", "foto"))
+        bad = []
+        if not (k and dunkel(k["oben12"]) and weiss(k["oben6"])):
+            bad.append(f"Kachel mit runden Ecken nicht auf ca. 81 % vergrößert {k}")
+        for name, v in (("eckige Kachel", e), ("Zeichen ohne Fläche", z)):
+            if not (v and weiss(v["oben12"]) and not v["unveraendert"]):
+                bad.append(f"{name} nicht wie bisher (69 %) {v}")
+        if not (s and weiss(s["oben6"])):
+            bad.append(f"Scheibe mit Streifen verändert {s}")
+        if not (f and f["unveraendert"]):
+            bad.append(f"Foto verändert {f}")
+        if not (res.get("neuGeholt") and res.get("dannSpeicher")):
+            bad.append("gespeichertes Logo (n: 2) nicht einmal neu geholt")
+        return not bad, ("; ".join(bad) + " | " if bad else "") + f"{res}"
+    check("Absenderbilder: Logo, das selbst eine Kachel mit runden Ecken ist, kommt größer in den Kreis (Ecken berühren den Rand), alles andere unverändert, gespeicherte Logos werden neu zugeschnitten (Variante A)", tile_logo_bigger, results)
 
     def net_guard():
         # Absenderbilder kommen von Adressen, die der Absender bestimmt (BIMI,
@@ -33890,6 +34931,113 @@ Neu
         return ok, str(out)
     check("Einstellungen: Toolbar-Zeile und Statusleiste über und unter der Seitenleiste im Seitenleisten-Grau, sobald die "
           "Seitenleiste aufgebaut ist (kein weißer Streifen bis zum nächsten Zeitgeber)", settings_side_gray_early, results)
+
+    # Je Bild: Breite der Seitenleiste und Kante der Toolbar-Zeile/Statusleiste, gemessen wie settings_side_gray_early
+    # (Außenkante der Leiste im Fenster, --mc-side-right bzw. --mc-status-side). Startet einen Schreiber je Bild (w.__mcKante)
+    KANTE_JS = r"""
+      const kanteStart = (leiste, n = 90) => {
+        const status = d.getElementById("status-bar"), rowEl = d.getElementById("unifiedToolbarContainer");
+        const px = (el, v) => parseFloat([el, ...d.querySelectorAll("[style*='" + v + "']")].map(e => e?.style.getPropertyValue(v)).find(x => x)) || 0;
+        const rec = w.__mcKante = { bilder: [], aus: false };
+        const bild = () => { if (rec.aus || rec.bilder.length >= n) return;
+          const tab = tm.currentTabInfo, el = leiste(tab), br = el?.getBoundingClientRect();
+          const right = br?.width ? tab.browser.getBoundingClientRect().left + br.right : 0;
+          const rl = rowEl.getBoundingClientRect().left, sl = status.getBoundingClientRect().left;
+          rec.bilder.push({ t: Math.round(performance.now()), b: Math.round(br?.width ?? -1), r: Math.round(right * 10) / 10,
+            k: Math.round((rl + px(null, "--mc-side-right")) * 10) / 10, s: Math.round((sl + px(status, "--mc-status-side")) * 10) / 10,
+            grau: !!right && px(null, "--mc-side-right") >= right - rl - 2 && px(status, "--mc-status-side") >= right - sl - 2 });
+          w.requestAnimationFrame(bild); };
+        w.requestAnimationFrame(bild);
+      };"""
+
+    def kante_urteil(bilder):
+        # Grenze wie settings_side_gray_early: Grau höchstens 1 Bild nach dem ersten Bild mit Breite; danach liegt die Kante
+        # in jedem Bild ±1 px an der Außenkante der Leiste
+        ready = next((i for i, f in enumerate(bilder) if f["r"]), None)
+        gray = next((i for i, f in enumerate(bilder) if f["grau"]), None)
+        schief = [i for i, f in enumerate(bilder) if ready is not None and i > ready and f["r"] and abs(f["k"] - f["r"]) > 1]
+        ok = ready is not None and gray is not None and gray - ready <= 1 and not schief
+        return ok, {"breit": ready, "grau": gray, "schief": schief[:5]}
+
+    def side_edge_collapsed_first():
+        # Kante im selben Bild, Leiste erst eingeklappt (Beschreibung designer an director 6.12.2026, Plan Prüfzeit Nr. 5b,
+        # Fall 1): Adressbuch, Seitenleiste über den Knopf eingeklappt → Mail → zurück; dort gibt es die Bücherliste schon,
+        # aber 0 px breit (Selbstbeweis, sonst „Fall nicht erreicht“). Innerhalb 1 s über die Greifzone am linken Rand
+        # herausgezogen (nicht über den Knopf: dessen Animation richtet selbst aus). Bild für Bild Breite und Kante
+        def act(steps):
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "maus", "parameters": {"pointerType": "mouse"}, "actions": steps}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+        res, erreicht = {}, False
+        try:
+            pre = m.js(r"""w.__mcKanteGr = [w.outerWidth, w.outerHeight]; await groesse(1300, 800, 300); await toMail(); await ruhig(400);
+              tm.openTab("addressBookTab", {}); const ab = tm.currentTabInfo; w.__mcKanteTab = ab;
+              await bis(() => ab.browser?.contentDocument?.getElementById("booksPane")?.getBoundingClientRect().width > 100, "Bücherliste da", 8000); await ruhig(600);
+              const pin = d.getElementById("spacesPinnedButton");
+              pin.click(); await bis(() => w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating, "eingeklappt", 3000); await ruhig(500);
+              await toMail(); await ruhig(600);
+              tm.switchToTab(ab); const t0 = performance.now();
+              await new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
+              const doc = ab.browser.contentDocument, pane = doc.getElementById("booksPane"), grip = doc.getElementById("mcSideGrip");
+              const g = grip?.getBoundingClientRect(), o = ab.browser.getBoundingClientRect();
+              """ + KANTE_JS + r"""
+              kanteStart(tab => tab.browser?.contentDocument?.getElementById("booksPane"));
+              return { da: !!pane, breite: pane ? pane.getBoundingClientRect().width : -1, versteckt: !!pane?.classList.contains("mc-side-hidden"),
+                       wartet: !!ab.__mcSideWait, griff: g?.width ? { x: Math.round(o.left + g.left + g.width / 2), y: Math.round(o.top + g.top + g.height / 2) } : null,
+                       ms: Math.round(performance.now() - t0) };""")
+            erreicht = bool(pre.get("da") and pre.get("breite") == 0 and pre.get("griff"))
+            if erreicht:
+                x, y = pre["griff"]["x"], pre["griff"]["y"]
+                act([{"type": "pointerMove", "x": x, "y": y, "origin": "viewport", "duration": 0},
+                     {"type": "pointerDown", "button": 0},
+                     {"type": "pointerMove", "x": x + 60, "y": y, "origin": "viewport", "duration": 60},
+                     {"type": "pointerMove", "x": x + 220, "y": y, "origin": "viewport", "duration": 120},
+                     {"type": "pointerUp", "button": 0}])
+            res = m.js(r"""await ruhig(500); const rec = w.__mcKante || { bilder: [] }; rec.aus = true;
+              const t0 = rec.bilder[0]?.t ?? 0; return { bilder: rec.bilder, dauer: (rec.bilder.find(f => f.r)?.t ?? t0) - t0 };""")
+        finally:
+            m.js("""const ab = w.__mcKanteTab; delete w.__mcKanteTab; if (w.__mcKante) w.__mcKante.aus = true;
+              if (ab && tm.tabInfo.includes(ab)) tm.closeTab(ab); await toMail(); await ruhig(300);
+              if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click();
+                await bis(() => !w.gSpacesToolbar.isHidden && !w.__mcSpacesAnimating, "Seitenleiste wieder da", 3000); }
+              const gr = w.__mcKanteGr; delete w.__mcKanteGr; if (gr) await groesse(gr[0], gr[1], 300); return 1;""")
+        if not erreicht:
+            return False, f"Fall nicht erreicht (Bücherliste vorhanden und 0 px breit, Greifzone da): {pre}"
+        bilder = res.get("bilder", [])
+        ok, u = kante_urteil(bilder)
+        # (Aufklappen innerhalb 1 s nach der Rückkehr: Rückkehr bis Schreiber plus Zeigerweg bis zur ersten Breite)
+        rasch = pre["ms"] + res.get("dauer", 0) < 1000
+        kurz = [(f["b"], f["r"], f["k"]) for f in bilder if f["r"] or f["b"] > 0][:12]
+        return ok and rasch, f"{u} rasch={rasch} vorher={pre} Bilder={len(bilder)} (Breite, Außenkante, Kante) {kurz}"
+    check("Seitenleiste Adressbuch: Kante im selben Bild, Leiste erst eingeklappt – nach Mail und zurück innerhalb 1 s über die "
+          "Greifzone herausgezogen, Grau höchstens 1 Bild nach dem ersten Bild mit Breite, Kante ±1 px", side_edge_collapsed_first, results)
+
+    def side_edge_first_open(oeffnen, leiste):
+        # Fall 2 derselben Beschreibung (designer 6.12.2026): Seite frisch geöffnet – ihre Seitenleiste gibt es zuerst gar
+        # nicht oder ohne Breite. Bild für Bild ab dem Öffnen, gleiche Grenze wie Fall 1. Selbstbeweis: im ersten Bild nach
+        # dem Öffnen hat die Leiste noch keine Breite, sonst „Fall nicht erreicht“
+        try:
+            r = m.js(r"""await toMail(); await ruhig(400);""" + KANTE_JS + r"""
+              kanteStart(""" + leiste + r""", 150); """ + oeffnen + r"""
+              const rec = w.__mcKante; await until(() => rec.bilder.length >= 150, 4000); rec.aus = true;
+              return { bilder: rec.bilder };""")
+        finally:
+            m.js("""if (w.__mcKante) w.__mcKante.aus = true; while (tm.tabInfo.length > 1) tm.closeTab(tm.tabInfo[tm.tabInfo.length - 1]);
+              await toMail(); await ruhig(300); return 1;""")
+        bilder = r.get("bilder", [])
+        if not bilder or bilder[0]["r"]:
+            return False, f"Fall nicht erreicht (Leiste schon im ersten Bild breit): {bilder[:3]}"
+        ok, u = kante_urteil(bilder)
+        return ok, f"{u} Bilder={len(bilder)} (Bild, Breite, Außenkante, Kante) {[(i, f['b'], f['r'], f['k']) for i, f in enumerate(bilder) if f['b'] > 0][:6]}"
+    LEISTE_KONTEN = 'tab => { const doc = tab.browser?.contentDocument; return doc?.documentURI?.startsWith("about:accountsettings") ? doc.getElementById("accountTreeBox") : null; }'
+    LEISTE_ADDONS = 'tab => { const doc = tab.browser?.contentDocument; return doc?.documentURI?.startsWith("about:addons") ? doc.getElementById("sidebar") : null; }'
+    check("Seitenleiste Kontoeinstellungen: Kante im selben Bild beim ersten Öffnen (Leiste zuerst ohne Breite), Grau höchstens "
+          "1 Bild nach dem ersten Bild mit Breite, Kante ±1 px", lambda: side_edge_first_open("w.MsgAccountManager(null);", LEISTE_KONTEN), results)
+    # Board PnQWA (gefunden 8.12.2026 mit Plan Prüfzeit Nr. 5b, Fall 2): die Seitenleiste der Add-ons hat im ersten Bild
+    # mit Breite teils erst 63 px und wächst ein Bild später auf 191 px; ohne Beobachter danach blieb die Kante rund
+    # 14 Bilder (bis zum Zeitgeber nach 300 ms) 128 px zu weit links. Ob das Zwischenbild kommt, hängt am Zeitpunkt
+    check("Seitenleiste Add-ons: Kante im selben Bild beim ersten Öffnen (Leiste zuerst ohne Breite), Grau höchstens "
+          "1 Bild nach dem ersten Bild mit Breite, Kante ±1 px", lambda: side_edge_first_open('w.openAddonsMgr("addons://list/extension");', LEISTE_ADDONS),
+          results)
 
     def sidebar_glow_switch():
         # Schalter „Light glow in the sidebar“ in den halo.spaces-Einstellungen (Maintainer 13.11.2026: „ja aus schaltet auch

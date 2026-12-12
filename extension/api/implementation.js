@@ -970,10 +970,16 @@ function hookPrefCategories(cw, restorers = null) {
   const doc = cw.document;
   const categories = doc.getElementById("categories");
   const deck = doc.getElementById("paneDeck");
+  // Fußzeile wartet (mc-footer-wait, gesetzt vor dem ersten Bild im docObserver): jetzt steht fest, ob sie bleibt
+  const footerDone = () => doc.documentElement?.removeAttribute("mc-footer-wait");
   if (!categories || !deck || typeof cw.register_module != "function") {
+    if (doc.readyState == "complete") {
+      footerDone();
+    }
     return;
   }
   if (ownedElement(doc, "mcCat-" + HALO_PANE)) {
+    footerDone();
     return;
   }
   // Reste einer älteren Fassung (Update ohne Neustart) entfernen
@@ -1201,6 +1207,7 @@ function hookPrefCategories(cw, restorers = null) {
   if (footer && PREF_PANES.every(p => !p.footer || doc.getElementById("mcCat-" + p.value))) {
     footer.hidden = true;
   }
+  footerDone();
   // Fläche der eingebetteten Seiten: rechts neben der Seitenleiste (folgt
   // ihrem Ein-/Ausblenden und ihrer Breite)
   const sidebar = doc.getElementById("pref-category-box");
@@ -1810,6 +1817,45 @@ function motionMs(ms) {
 const BILD_MAX_MS = 50;
 function bildAnteil(now, last, dauer) {
   return last === null ? 0 : Math.max(0, Math.min(now - last, BILD_MAX_MS)) / dauer;
+}
+
+// Seitenleiste, die nach dem ersten Bild mit Breite noch wächst (Add-ons: erst 63 px, ein Bild später 191 px, sobald
+// die Beschriftungen eingesetzt sind; Board PnQWA): ein MutationObserver auf die Leiste meldet jede Änderung in ihr noch
+// vor dem nächsten Bild; ist die Breite dann eine andere, richtet onChange(breite) im selben Bild aus. Kein Nachsehen
+// je Bild (hielte den Bildtakt wach) und kein Größenbeobachter. Meldet sich ab nach ms (Rest des 5-s-Fensters), sobald
+// alive() nicht mehr gilt oder die Leiste aus dem Dokument ist, sonst über das zurückgegebene stop(); onStop läuft
+// dabei genau einmal (Aufräumen der Abmelde-Wege des Aufrufers)
+function sideGrowWatch(el, { MO, later, cancel, ms, width, alive, onChange, onStop }) {
+  let last = width(el), timer = null, aus = false;
+  const stop = () => {
+    if (aus) {
+      return;
+    }
+    aus = true;
+    obs.disconnect();
+    if (timer !== null) {
+      cancel(timer);
+      timer = null;
+    }
+    onStop?.();
+  };
+  const obs = new MO(() => {
+    if (aus) {
+      return;
+    }
+    if (!alive() || !el.isConnected) {
+      stop();
+      return;
+    }
+    const b = width(el);
+    if (b != last) {
+      last = b;
+      onChange(b);
+    }
+  });
+  obs.observe(el, { subtree: true, childList: true, characterData: true, attributes: true });
+  timer = later(stop, Math.max(0, ms));
+  return stop;
 }
 
 // Aufräumer eines Fensters (Verfassen, Dialoge): laufen beim Schließen des Fensters und fallen dann aus der gemeinsamen
@@ -6911,6 +6957,79 @@ function cleanupAfterUninstall() {
 // der Kontaktliste (wie das persönliche Adressbuch), Standard: ausgeblendet.
 const HIDE_COLLECTED_PREF = "extensions.mailcards.hideCollectedAddresses";
 
+function collectedBook() {
+  try {
+    const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+    return MailServices.ab.directories.find(d => d.dirPrefId == "ldap_2.servers.history") || null;
+  } catch {
+    return null; // gewollt: Adressbücher nicht lesbar, gesammelte nicht markiert
+  }
+}
+
+// Zeile des gesammelten Buchs markieren (mc-hide-collected/data-mc-collected, spaces.css blendet sie aus)
+function markCollectedRows(doc, books) {
+  const hide = Services.prefs.getBoolPref(HIDE_COLLECTED_PREF, true);
+  doc.documentElement.toggleAttribute("mc-hide-collected", hide);
+  const uid = collectedBook()?.UID || null;
+  for (const row of books.querySelectorAll(":scope > li")) {
+    row.toggleAttribute("data-mc-collected", !!uid && row.dataset.uid == uid);
+  }
+  return hide;
+}
+
+// Schon beim Aufbau der Seite markieren, sobald die Liste der Adressbücher steht, nicht erst mit
+// hookCollectedAddresses beim Nachlauf nach dem Laden – sonst stand die Zeile beim ersten Öffnen im ersten Bild mit
+// Thunderbirds Adressbuch-Symbol da und verschwand nach rund 80 ms (gemessen). Neue Zeilen bis dahin ebenso; danach
+// übernimmt der Beobachter von hookCollectedAddresses. Aufgerufen beim Einfügen des Dokuments (noch ohne Liste):
+// Thunderbird legt die Zeilen schon beim Einlesen an (ab-tree-listbox), DOMContentLoaded kommt erst nach den
+// Modul-Skripten der Seite – dazwischen kann ein Bild gezeichnet werden (CI Mac 9.12.2026 Lauf 48222439256: Zeile
+// „Collected Addresses“ 533 ms sichtbar)
+function markCollectedEarly(cw) {
+  const doc = cw.document;
+  const books = doc.getElementById("books");
+  if (!books) {
+    // Liste noch nicht eingelesen: warten, bis sie da ist (Beobachter-Rückruf vor dem nächsten Bild)
+    if (!doc.documentElement || doc.__mcCollectedWait) {
+      return;
+    }
+    doc.__mcCollectedWait = true;
+    const wait = new cw.MutationObserver(() => {
+      if (doc.getElementById("books")) {
+        wait.disconnect();
+        markCollectedEarly(cw);
+      }
+    });
+    wait.observe(doc, { childList: true, subtree: true });
+    cw.addEventListener("DOMContentLoaded", () => wait.disconnect(), { once: true });
+    return;
+  }
+  if (books.__mcCollected || books.__mcCollectedEarly) {
+    return;
+  }
+  books.__mcCollectedEarly = true;
+  // ebenso das ausgeblendete persönliche Adressbuch (hookPersonalBook markiert sonst erst im Nachlauf, die Zeile stand
+  // beim ersten Öffnen bis zu 700 ms mit Thunderbirds Symbol da, gemessen); Auswahl und Menü bleiben dort
+  const markEarly = () => {
+    markCollectedRows(doc, books);
+    if (!books.__mcPersonal) {
+      const { uid, hidden } = personalBookState();
+      for (const row of books.querySelectorAll(":scope > li")) {
+        row.toggleAttribute("data-mc-pab-hidden", hidden && !!uid && row.dataset.uid == uid);
+      }
+    }
+  };
+  markEarly();
+  const mo = new cw.MutationObserver(() => {
+    if (books.__mcCollected) {
+      mo.disconnect();
+      return;
+    }
+    markEarly();
+  });
+  mo.observe(books, { childList: true });
+  cw.addEventListener("unload", () => mo.disconnect(), { once: true });
+}
+
 function hookCollectedAddresses(cw, restorers) {
   const doc = cw.document;
   const books = cw.booksList;
@@ -6918,14 +7037,7 @@ function hookCollectedAddresses(cw, restorers) {
     return;
   }
   books.__mcCollected = true;
-  const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
-  const collected = () => {
-    try {
-      return MailServices.ab.directories.find(d => d.dirPrefId == "ldap_2.servers.history") || null;
-    } catch {
-      return null; // gewollt: Adressbücher nicht lesbar, gesammelte nicht markiert
-    }
-  };
+  const collected = collectedBook;
   // abhakbarer Eintrag im „…“-Menü der Kontaktliste, gleich unter dem für
   // das persönliche Adressbuch (hookPersonalBook)
   const menu = doc.getElementById("sortContext");
@@ -6957,12 +7069,7 @@ function hookCollectedAddresses(cw, restorers) {
     updateItem();
   }
   const mark = () => {
-    const hide = Services.prefs.getBoolPref(HIDE_COLLECTED_PREF, true);
-    doc.documentElement.toggleAttribute("mc-hide-collected", hide);
-    const uid = collected()?.UID || null;
-    for (const row of books.querySelectorAll(":scope > li")) {
-      row.toggleAttribute("data-mc-collected", !!uid && row.dataset.uid == uid);
-    }
+    const hide = markCollectedRows(doc, books);
     // war das gesammelte Buch gewählt: auf „Alle Adressbücher“ wechseln
     if (hide && books.selectedRow?.hasAttribute("data-mc-collected")) {
       books.selectedIndex = 0;
@@ -8967,6 +9074,16 @@ class CardEnhancer {
           if (ThemeSheet.active) {
             ThemeSheet.apply(doc.defaultView);
           }
+          // Einstellungen: Thunderbirds Fußzeile (Kontoeinstellungen, Add-ons) ersetzen eigene Kategorien
+          // (hookPrefCategories), die erst nach der Übersetzung ihrer Namen entstehen – bis dahin stand die Fußzeile
+          // mit Thunderbirds Symbolen da und verschwand nach rund 120 ms (gemessen beim ersten Öffnen). Sie bleibt von
+          // Anfang an weg, bis feststeht, ob sie gebraucht wird; spätestens nach 8 s erscheint sie (falls die
+          // Kategorien gar nicht kommen)
+          if (url.startsWith("about:preferences") && doc.defaultView && doc.documentElement) {
+            const root = doc.documentElement;
+            root.setAttribute("mc-footer-wait", "");
+            doc.defaultView.setTimeout(() => root.removeAttribute("mc-footer-wait"), 8000);
+          }
           dialogEdgeReset(doc.defaultView, url);
           // Unterdialoge der Einstellungen (Schriften, Passwörter, Cookies, …):
           // Kennzeichen für das gemeinsame Muster in spaces.css; ihr eigenes
@@ -9140,6 +9257,27 @@ class CardEnhancer {
           if (win && /^(chrome:\/\/(messenger|calendar|messenger-newsblog|openpgp)\/|about:(preferences|accountsettings))/.test(url) &&
               !/^chrome:\/\/messenger\/content\/(messenger|messageWindow|messengercompose\/messengercompose)\.xhtml/.test(url)) {
             win.addEventListener("DOMContentLoaded", () => hookFieldColons(win), { once: true });
+          }
+          // Adressbuch: „Collected Addresses“ gleich beim Aufbau ausblenden (markCollectedEarly)
+          if (url.startsWith("about:addressbook") && win) {
+            try {
+              markCollectedEarly(win);
+            } catch (e) {
+              log("collected addresses error", e);
+            }
+            // Spaltenbreiten wie in der Mail vor dem ersten Bild mit Inhalt setzen (__mcAbWidthsEarly): schon wenn der
+            // Aufbau steht (DOMContentLoaded – bei langsamem Laden zeichnete Thunderbird die Kontaktliste vor „load“
+            // bereits in eigener Breite) und noch einmal nach Thunderbirds eigenem Aufbau (load) im nächsten Bildwechsel
+            const abWidths = () => win.browsingContext?.topChromeWindow?.__mcAbWidthsEarly?.();
+            win.addEventListener("DOMContentLoaded", abWidths, { once: true });
+            win.addEventListener("load", () => win.requestAnimationFrame(abWidths), { once: true });
+          }
+          // Suchfeld oben in der Toolbar (mc-search, markSearch): gleich beim Aufbau übernehmen – markSearch fand beim
+          // Bereichswechsel die Seite noch nicht, bis zum nächsten Abgleich standen Suchfeld und Ansichtsknopf über der
+          // Kontaktliste mit Thunderbirds Symbolen da (gemessen beim ersten Öffnen des Adressbuchs, rund 115 ms)
+          if (/^about:(addressbook|preferences)/.test(url) && win && doc.documentElement &&
+              win.browsingContext?.topChromeWindow?.document.documentElement.hasAttribute("mc-search")) {
+            doc.documentElement.setAttribute("mc-search", "");
           }
           if (/^about:(3pane|message)/.test(url) && win) {
             win.addEventListener("DOMContentLoaded", () => {
@@ -9880,6 +10018,44 @@ class CardEnhancer {
       status?.style.removeProperty("--mc-status-min");
       status?.style.removeProperty("--mc-status-side");
     });
+    // Wachstum der Seitenleiste nach dem ersten Bild mit Breite (Add-ons,
+    // Kontoeinstellungen; Board PnQWA) im Rest des 5-s-Fensters beobachten;
+    // abgemeldet nach Ablauf, beim Tabwechsel, beim Schließen des Tabs bzw.
+    // der Seite, des Fensters und beim Deaktivieren (kein Leck)
+    const sideGrowStops = new Set();
+    w.addEventListener("unload", () => [...sideGrowStops].forEach(s => s()), { once: true });
+    this.restorers.push(() => [...sideGrowStops].forEach(s => s()));
+    const watchSideGrow = (tab, el, ms) => {
+      tab.__mcSideGrowStop?.();
+      const page = el.ownerDocument.defaultView;
+      const tabs = w.document.getElementById("tabmail")?.tabContainer;
+      // (irgendein Tab schließt: aufhören genügt, es ist nur der Rest des Fensters)
+      const onClose = () => stop();
+      const onSelect = () => w.document.getElementById("tabmail")?.currentTabInfo != tab && stop();
+      const stop = sideGrowWatch(el, {
+        MO: page.MutationObserver,
+        later: (fn, t) => w.setTimeout(fn, t),
+        cancel: id => w.clearTimeout(id),
+        ms,
+        width: e => rectOf(e)?.width || 0,
+        alive: () => !w.closed && w.document.getElementById("tabmail")?.currentTabInfo == tab,
+        onChange: () => updateSideEdge(),
+        onStop: () => {
+          sideGrowStops.delete(stop);
+          page.removeEventListener("pagehide", onClose);
+          tabs?.removeEventListener("TabSelect", onSelect);
+          tabs?.removeEventListener("TabClose", onClose);
+          if (tab.__mcSideGrowStop == stop) {
+            delete tab.__mcSideGrowStop;
+          }
+        },
+      });
+      sideGrowStops.add(stop);
+      tab.__mcSideGrowStop = stop;
+      page.addEventListener("pagehide", onClose);
+      tabs?.addEventListener("TabSelect", onSelect);
+      tabs?.addEventListener("TabClose", onClose);
+    };
     // je Bild prüfen, ob die Seitenleiste der Seite Breite hat, dann einmal
     // ausrichten; endet beim Tabwechsel, wenn die Seite fertig geladen ist und
     // keine Seitenleiste hat, spätestens nach 5 s
@@ -9897,7 +10073,13 @@ class CardEnhancer {
         const el = SIDEBARS[tab.mode?.name]?.(tab);
         if (el && rectOf(el)?.width) {
           done();
-          return updateSideEdge();
+          updateSideEdge();
+          // Add-ons/Kontoeinstellungen: die Leiste kann ein Bild später noch
+          // wachsen (Board PnQWA) – bis zum Ende des Fensters beobachten
+          if (tab.mode?.name == "contentTab") {
+            watchSideGrow(tab, el, 5000 - (Date.now() - t0));
+          }
+          return;
         }
         const doc = tab.browser?.contentDocument;
         if (!el && doc?.readyState == "complete" && doc.documentURI != "about:blank") {
@@ -10134,7 +10316,16 @@ class CardEnhancer {
               const reserve = parseFloat(w.getComputedStyle(plus).marginInlineEnd) || 0;
               // (rechts der Suche bis zur Kante der Details, z. B. der Today-Knopf
               // bei geschlossener Today-Pane – nicht die Today-Pane selbst)
-              const tail = Math.max(0, dr.right - sr.right);
+              // Rechte Kante der Details höchstens bis zur Kante des Inhaltsbereichs (wie oben bei ihrer Breite): Ragen
+              // die Details über das Fenster hinaus, weil ihre Mindestbreite gerade zu groß ist, wuchs „tail“ mit dieser
+              // Mindestbreite mit – jede Rechnung ergab die alte Mindestbreite plus einen festen Rest, sie lief in
+              // engen Fenstern hoch (gemessen 1475 px bei 1200 px Fenster) und baute sich danach nur 191 px je
+              // Nachmessen ab; nach dem Ausblenden der Today-Pane rückten Liste und „+“ so am Ende nach (Aufgaben
+              // 1200 px im Einzellauf: macOS 2 px, Linux 6–7 px)
+              const tpR = tpPanel?.__mcSliding == "out" ? null : rectOf(tpPanel);
+              const kante = Math.min(dr.right, rectOf(d.getElementById("tabmail-container"))?.right || Infinity,
+                tpR?.width ? tpR.left : Infinity, w.innerWidth);
+              const tail = Math.max(0, kante - sr.right);
               // „+“ an seinem Platz an der Kante (Anfang = edge), nicht dort, wo es gerade steht: Ist die Zeile eng,
               // drückt das Suchfeld „+“ nach links, je nachdem, ob es gerade als Lupe festgehalten ist. Mit dem
               // gemessenen Platz hing die Mindestbreite daran (Suchfeld → „+“ → Mindestbreite → Kante der Liste →
@@ -13083,7 +13274,27 @@ class CardEnhancer {
       w.setTimeout(updateSideEdge, 1200);
       // Tab-Leiste erscheint/verschwindet mit dem zweiten Tab → Kanten neu messen
       w.setTimeout(() => this.offsetUpdaters?.forEach(fn => fn()), 50);
+      // Knöpfe der Mail schon vor dem ersten Bild des Bereichs einklappen: Thunderbird blendet beim Wechsel die Knöpfe
+      // des Bereichs wieder ein, der Bereich davor hat ihr Einklappen (mc-squeezed) zurückgenommen, und gemessen wurde
+      // erst nach 50 ms – bis dahin standen „Verschieben“ und „Markieren“ als Thunderbird-Knöpfe da und verschwanden
+      // dann (gemessen: im ersten gezeichneten Bild nach dem Wechsel in die Mail, 1500 px). Im nächsten Bildwechsel, also
+      // nach Thunderbirds eigenem Umschalten der Leiste und vor dem Zeichnen
+      w.requestAnimationFrame(() => this.offsetUpdaters?.forEach(fn => fn()));
     };
+    // Adressbuch beim ersten Öffnen: Spaltenbreiten (Adressbuchliste wie die Ordnerliste, Kontaktliste wie die
+    // Mailliste) gleich nach Thunderbirds eigenem Aufbau setzen, vor dem ersten Bild mit Inhalt – der Abgleich beim
+    // Bereichswechsel fand die Seite noch leer und griff erst mit den Nachläufen nach 300/400 ms, bis dahin standen
+    // Thunderbirds Breiten da (gemessen bei 1518 px: Adressbuchliste 161 → 206, Kontaktliste 505 → 459 px nach rund
+    // 250 ms, der Platzhalter des leeren Adressbuchs sprang mit)
+    w.__mcAbWidthsEarly = () => {
+      try {
+        syncSidebarWidth();
+        updateSideEdge();
+      } catch (e) {
+        log("address book widths error", e);
+      }
+    };
+    this.addWinRestorer(w, () => delete w.__mcAbWidthsEarly);
     // Esc in Einstellungen, Kalender, Adressbuch usw. schließt diesen Tab und
     // führt zurück zur vorherigen Ansicht (die Tab-Leiste ist ausgeblendet).
     // (ein Nachrichten-Tab gehört nicht dazu: ohne Tab-Leiste käme man aus ihm

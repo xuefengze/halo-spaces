@@ -104,12 +104,37 @@ begonnenen Einträgen, Zitate erst nach Zustimmung) stehen weiter in `AGENTS.md`
   „Vorlage fehlt“ bekommt; austragen, sobald das Bild gespeichert und
   geprüft ist.
 
+## Titelanfang und Verweiszeile (Maintainer-OK 10.12.2026)
+
+- **Titel beginnen mit einem von elf Anfängen** (Liste aus dem Bericht `2026-12-10-board-bereiche-fable.md` Abschnitt d):
+  `Mail:` (mit Suche, Verfassen, Lesefenster), `Kalender:` (mit Today Pane), `Adressbuch:`, `Aufgaben:`, `Chat:`,
+  `Einstellungen:` (mit Add-ons, Assistenten, Konto), `Seitenleiste:` (mit Kacheln und Licht), `Bausteine:` (Knöpfe,
+  Symbole, Menüs, Dialoge, Fenster, Toolbar, Schrift), `Tests:`, `Betrieb:` (mit Ablauf und Doku), `Store:` (mit README,
+  Logo, Werbung). Kein „Design allgemein“. Einträge „Ablauf: …“ für Regelvorschläge (AGENTS.md) sind Betrieb und
+  bleiben so; einzelne Feinheiten nach dem Doppelpunkt. Bestehende Titel bringt neon-board einmalig mit `board.sh titel`
+  auf diese Liste (Schritt 3 des Berichts).
+- **Pflichtzeile beim Anlegen und bei neuen Entscheidungen:** `Überholt durch / Ersetzt: <Kurz-ID oder –>`. Wer einen
+  Eintrag anlegt oder eine Entscheidung nachträgt, die einen älteren ganz oder teilweise überholt, sucht vorher einmal
+  (`board.sh suche`, `board.sh liste <Stelle>`) und schreibt in den älteren Eintrag „Überholt durch <Kurz-ID>: <welcher
+  Teil>“, in den neuen „Ersetzt: <Kurz-ID>, <Teil>“; ohne Vorgänger steht „Ersetzt: –“. Textzeile, kein Feld.
+- **Aufwandszeile (Maintainer 11.12.2026 über director):** Jeder neue Eintrag enthält als eigene Zeile
+  `Aufwand: <1–10> · Modell: Sonnet|Opus` (z. B. `Aufwand: 3 · Modell: Sonnet`). Skala: **1–2 ein Wert oder Text in einer
+  Datei; 3–4 eine Stelle im Code plus Prüfung; 5–6 mehrere Dateien; 7–8 neue Funktion; 9–10 großer Umbau.** Abgegeben wird
+  sie von der **veranlassenden** Sitzung (designer, orga, director …), auch wenn neon-board den Eintrag anlegt; neon-board
+  schätzt nicht. Wer später Wesentliches ergänzt, passt die Zeile an. `board.sh neu` lehnt einen Text ohne gültige Zeile
+  (`^Aufwand: ([1-9]|10) · Modell: (Sonnet|Opus)$`; auch 0, 11 und „klein“ nicht) ab. Der Sparmodus nimmt automatisch nur
+  offene App-Einträge (Titelanfänge: Liste `APP` in `tests/spar-aufwand.zsh`, nie Tests, Betrieb, Ablauf, Doku, Store, Werbung, Release) mit Aufwand ≤ `SPAR_MAX_AUFWAND` (`tests/tagesroutine.conf`, Start 4) und Modell Sonnet
+  (`docs/regelwerk-kontingent.md`); scheitert einer dort, steigt der Aufwand um 2 (Notiz) und er wird nie wieder automatisch genommen. Hat der Eintrag eine offene Abhängigkeit, steht hinter der Zeile
+  ` · wartet auf <Kennung>` (z. B. `Aufwand: 3 · Modell: Sonnet · wartet auf I6FHI`); solche Einträge nimmt die Automatik nicht.
+- Gilt für alle, die Einträge anlegen (neon-board, designer, Sitzungen, Skill „aufgabe“); der Skill liegt außerhalb des
+  Repos (`~/.claude/skills/aufgabe/SKILL.md`, Eigentum neon-board).
+
 ## Board: Adresse, Titel, gh-Befehle, Felder
 
 - Board: <https://github.com/users/sruf79/projects/1> (Nummer `1`, Besitzer
   `sruf79`). Die Einträge sind Entwürfe im Board (Draft Issues), keine
   Issues im Repo.
-- Titel auf Deutsch im Commit-Stil: `Bereich: kurze Beschreibung`
+- Titel auf Deutsch im Commit-Stil: `Bereich: kurze Beschreibung` (Bereich = einer der elf Anfänge, Abschnitt „Titelanfang und Verweiszeile“)
   (z. B. `Kalender: …`, `Mailliste: …`), Details in den Text. Einträge aus einem
   GitHub-Issue oder Pull Request enden auf „[GitHub #n]“ (z. B.
   `Kalender: Termin verschwindet beim Verschieben [GitHub #42]`, siehe `docs/github-komm.md`).
@@ -157,6 +182,12 @@ Entscheidung des Maintainers vom 2.12.2026 („alles ja“, Gespräch director; 
   jede Sitzung gleich zählt). Einträge auf Todo, auch mit „Rest: …“, zählen nicht: ihr veröffentlichter Teil ist
   auf `main`. Veröffentlichtes, das nur auf Abnahme wartet, zählt nicht. Ausnahmen: Regel 0 und ausdrückliche
   Wünsche des Maintainers. Die Grenze von drei je Sitzung (`AGENTS.md` „Status“) bleibt daneben bestehen.
+- **Altlast** (Maintainer 11.12.2026 über den director): Der Nachtlauf nimmt begonnene Einträge (In Progress) mit
+  fertigem, nicht übernommenem Zweig von selbst zuerst (nach Regel 0), auch wenn die Übergabe sie nicht nennt;
+  höchstens eine solche Altlast je Nacht, die älteste zuerst; scheitert der Rebase oder die CI, bleibt der Eintrag
+  In Progress mit Notiz und wird in der nächsten Nacht nicht erneut genommen, sondern an den director gemeldet
+  (`tests/nachtlauf-auftrag.md` Schritt 1a, 0b). Die Notiz beginnt mit „Altlast gescheitert <Datum>: <Grund>“; Einträge mit
+  dieser Notiz nimmt 0b nie wieder.
 - **Teil-Erledigtes mit veröffentlichtem ersten Teil** geht mit Notiz „Rest: …“ zurück auf Todo (z. B. „Teil in
   vX.Y.Z veröffentlicht, Rest: …“) statt auf In Progress zu bleiben; damit ist der Rest wieder planbar. Das ersetzt
   für diesen Fall den Satz „Teilweise Erledigtes bleibt In Progress mit Notiz, was fehlt“ im Wortlaut-Abschnitt
@@ -183,12 +214,20 @@ Commit-Hash aus einer Notiz „committet, wartet auf Push/CI (<Hash>)“ oder de
 nach dem Release mit Notiz „Rest: …“ zurück auf Todo (Abschnitt „Fertigmachen vor Neuanfangen“).
 Unberührt bleiben „Wartet auf OK“, Reihen n/m (nur Notiz „Schritt n in vX.Y.Z enthalten“) und Zweifelsfälle
 (`~/halo-aufgaben/board-nach-release-zweifel.md`, Morgenbrief). Sitzungen dürfen Done weiter selbst setzen.
+**Nachtlauf schließt nur, was im Release steckt** (Maintainer 11.12.2026): Im Schritt „Einträge abschließen“ setzt der
+Nachtlauf Done und Archiv nur, wenn der Commit im Release dieser Nacht steckt (`git merge-base --is-ancestor <Hash>
+v<Version>`). Sonst bleibt der Eintrag In Progress mit Notiz „committet, wartet auf Push/CI (<Hash>)“, damit
+`board-nach-release.zsh` ihn beim nächsten Release schließt. Zu früh Archiviertes holt `board.sh wiederherstellen <id>
+[<Status>]` zurück (Abschnitt „Archiv“).
 
 Archivierte Einträge kommen aus der API nicht mehr in der Liste (nur einzeln per id). Deshalb schreibt
 `board.sh archiv <id> [<Hash>]` vor dem Archivieren eine Zeile (Datum | id | Typ | Titel | Hash, keine Texte)
 nach `~/halo-aufgaben/archiv.md` (nicht im Repo; auch der CI-Wächter schreibt sie). `board.sh suche <Begriff>`
 durchsucht offene, Done- und archivierte Einträge (höchstens 10 Zeilen), `board.sh archiv-zeige <id>` holt
-Status und Text eines archivierten Eintrags. Vor dem Eintragen eines Bugs mit `suche` prüfen: gibt es Treffer,
+Status und Text eines archivierten Eintrags. `board.sh wiederherstellen <id> [<Status>]` holt einen archivierten
+Eintrag zurück (Standard Todo; die API lehnt status/notiz an archivierten Einträgen ab), nimmt seine Zeile aus
+`archiv.md` und vermerkt sie in `archiv-wiederhergestellt.log` (Maintainer 11.12.2026): wiederkehrende Bugs werden
+wiederhergestellt statt neu angelegt. Vor dem Eintragen eines Bugs mit `suche` prüfen: gibt es Treffer,
 dem Maintainer die Titel nennen („War das schon einmal da?“), er entscheidet. Bugs, die schon einmal als behoben
 galten und wiederkamen, gehen mit dem Skill `systematic-debugging` an. Ältere Archivierte fehlen im
 Verzeichnis (nicht nachgefüllt): dafür `git log --grep`.
@@ -228,6 +267,28 @@ gh run list -R sruf79/halo-spaces -w add-task.yml -L 1   # Lauf erfolgreich?
 
 Das Repo ist öffentlich: Der Workflow schreibt Titel und Text bewusst nicht
 ins Log – das beim Ändern beibehalten.
+
+## Board-/Vorrang-Abgleich
+
+Täglich einmal vor 08:00 im Morgenbrief (`tests/morgenbrief.sh`, Funktion `board_abgleich`, nach dem Protokollblick; Maintainer
+10.12.2026: „einen automatismus, damit beides täglich up to date gehalten wird“). Kein eigener LaunchAgent. Aufruf von Hand:
+`zsh tests/board-abgleich.zsh` (Probe ohne echtes Board: `HALO_BOARD_DATEN=<Datei „ID<TAB>Status“>` oder `HALO_BOARD_CMD`);
+Test: `zsh tests/board_abgleich_test.zsh`. Das Skript liest das Board nur (`liste`, `archiv-zeige`), **setzt nie einen Status**
+und sendet nichts; die Aufrufseite meldet an den director und hängt die Protokollzeile an.
+
+- **Done-Kandidaten:** nicht erledigter Eintrag, dessen Kennung in einem Commit auf `main` der letzten 14 Tage steht
+  („Board <Kurz-ID>“, „(Board XXXXX)“ oder volle `PVTI_…`; Kurz-ID = letzte 5 Zeichen; `pruef/rot-PVTI_…` zählt nicht) oder
+  den ein Nachtlauf-/Tagesroutine-Bericht als „- <Kurz-ID>: … erledigt <Hash>“ führt. Teilerledigung (teilweise, Rest:,
+  Teil-Fix, zurückgenommen, vorerst) ist nie Kandidat, nur eine „# Notiz“-Zeile. Liste: `~/halo-nacht/board-abgleich-done.txt`
+  (ID, Commit, Quelle, Markierung, neu/gemeldet, Status). Done setzt neon-board erst nach Ja des directors. Die Schalterdatei
+  `~/halo-nacht/board-abgleich-done.scharf` (fehlt = aus; scharf erst Mo 14.12.2026 10:00) ändert nur die Markierung auf
+  „Setzen erlaubt“, gesetzt wird auch dann nie vom Skript.
+- **Vorrang-Liste** (`~/halo-nacht/vorrang.txt`): Zeilen, deren Eintrag Done oder archiviert ist, wandern mit Datum nach
+  `vorrang-erledigt.txt` (anhängen, dann atomar entfernen, Änderungszeit bleibt, Sicherung `vorrang.txt.sicherung`). Ist
+  keine Board-Zeile mehr übrig oder die Datei älter als 3 Tage: Meldung „Vorrang-Liste neu sortieren“ an den director.
+- **Protokoll:** eine Zeile „Board-Abgleich <Datum>: …“ im Morgenbrief-Protokoll; Board nicht lesbar: nichts geändert (Exitcode 2).
+- Die Kopie nach `~/.config/halo-spaces/` (Liste `tests/sk-paare.zsh`) gibt es nur mit Satz des Maintainers; bis dahin läuft das
+  Skript aus dem Repo (`tests/`).
 
 ## Vollständiger Wortlaut aus `AGENTS.md` (Stand 9.11.2026, vor der Kürzung)
 

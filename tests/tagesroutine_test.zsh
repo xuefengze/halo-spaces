@@ -59,11 +59,14 @@ pruefe "Montag mit 99 %: Rest 1 nicht über der Reserve 1, nichts Neues" "$(lauf
 pruefe "kurz vor dem Reset: Rate aus Reststunden (2 / 6 h)" "$(lauf 2026-11-16T19:00:00+01:00 98 10 $T/ohne-reserve.conf)" \
   'Rate 0\.33 Punkte/h, Rest 2\.0, Reserve 0 \(noch 6\.0 h'
 print -r -- "2026-11-12	10:05	PVTI_x	sonnet	37	38	0.2	12	erledigt" > $T/heute.tsv
-pruefe "Tagesgrenze: nach einem Eintrag noch kein Halt (bis zu fünf je Tag, Maintainer 8.12.2026)" "$(lauf 2026-11-12T15:00:00+01:00 37 10 '' $T/heute.tsv)" \
-  'Grenze 5'
-for i in 2 3 4 5; do print -r -- "2026-11-12	1$i:05	PVTI_$i	sonnet	37	37	0.2	12	zurück" >> $T/heute.tsv; done
-pruefe "Tagesgrenze: fünf Einträge im Sparmodus je Tag, bis 3 gemessen" "$(lauf 2026-11-12T15:00:00+01:00 37 10 '' $T/heute.tsv)" \
-  'Entscheidung: nichts Neues – Sparmodus: heute 5 Eintrag'
+pruefe "keine feste Tagesgrenze: nach einem Eintrag nur Kostenprüfung (Maintainer 11.12.2026)" "$(lauf 2026-11-12T15:00:00+01:00 37 10 '' $T/heute.tsv)" \
+  'Grenze keine \(nur Kostenprüfung\)'
+for i in 2 3 4 5 6; do print -r -- "2026-11-12	1$i:05	PVTI_$i	sonnet	37	37	0.2	12	zurück" >> $T/heute.tsv; done
+pruefe "mehr als fünf Einträge am Tag möglich: sechs erledigt, angespart reicht, Entscheidung spar" "$(lauf 2026-11-12T15:00:00+01:00 37 10 '' $T/heute.tsv)" \
+  'Entscheidung: Sparmodus: ein Eintrag' 'heute 6' 'Grenze keine'
+print -r -- "2026-11-12	09:30	PVTI_t	sonnet	37	41	4.0	12	erledigt" >> $T/heute.tsv
+pruefe "Abbruch durch die Kostenprüfung: viel verbraucht, angespart reicht nicht, warten statt Tagesgrenze" "$(lauf 2026-11-12T15:00:00+01:00 37 10 '' $T/heute.tsv)" \
+  'spar_warten|Sparmodus: warte, Rate'
 print -lr -- "2026-11-10	10:00	a	haiku	30	32	2.0	10	erledigt" "2026-11-10	12:00	b	haiku	32	34	2.0	10	erledigt" \
   "2026-11-11	10:00	c	haiku	34	37	3.0	10	erledigt" > $T/drei.tsv
 pruefe "nach 3 Messungen: Kosten = Mittel (2.33), keine Tagesgrenze mehr" "$(lauf 2026-11-12T15:00:00+01:00 37 10 '' $T/drei.tsv)" \
@@ -382,7 +385,7 @@ pruefe "Kennung: push_handeln trennt iPhone-Text und Zeile in handeln.log" \
   '^TROCKEN: push \[handeln\] ohne \(x\)$' 'tagesroutine mit \(PVTI_a\)$'
 pruefe "Kennung: push_handeln schreibt eine Zeile nach handeln.log" "$(wc -l < $T/handeln.log | tr -d ' ')" '^1$'
 pruefe "Designer: Auftrag kennt vorschau, Einstufung design und den Designer-Auftrag" "$(<$REPO/tests/tagesroutine-auftrag.md)" \
-  'vorschau <id> <Link> <Frage>' '<komplex\|routine\|design>' 'tests/designer-auftrag.md' 'SOFORT als' 'kein Design-Eintrag'
+  'vorschau <id> <Link> <Frage>' '<komplex\|routine\|design>' 'tests/designer-auftrag.md' 'SOFORT als' 'Design-Einträge nur, wenn ihr Soll festgelegt ist'
 pruefe "Designer: Eintragsrunde gibt Design-Einträgen den Designer-Kopf" "$(grep -c 'Design-Eintrag: Du bist der Director' $SKRIPT)" '^1$'
 # Leerer Plan ist kein Ende (Berichtigung von neon 14.11.2026 zur Entscheidung 13.11.2026)
 eval "$(sed -n '/^nichts_passend_weiter()/,/^}/p;/^nach_plan()/,/^}/p' $SKRIPT)"
@@ -440,7 +443,7 @@ git -C $T init -q bt-repo && print a > $T/bt-repo/f && git -C $T/bt-repo add f \
 bt() {   # <Probe: leer|ci|test> – Ausgabe „frei“ oder der Grund von belegt_tag, dazu der Grund von belegt
   (
     LOG=/dev/null; source ${SKRIPT:h}/lauf-hilfen.zsh; eval $BT
-    aktive_sitzung() { return 1 }; lsof() { return 1 }
+    aktive_sitzung() { [[ -n $BT_SITZUNG ]] || return 1; print $BT_SITZUNG }; lsof() { return 1 }
     HOME=$T/bt-home DIR=$T/bt-nacht REPO=$T/bt-repo REST_MITNEHMEN=
     BELEGT_CI_MUSTER="$T/bt-ci/Runner\.Worker" BELEGT_TEST_MUSTER="$T/bt-probe/tests/halo_test\.py"
     BELEGT_TB_MUSTER="$T/bt-kein-tb" BELEGT_RELEASE_MUSTER="$T/bt-kein-release"
@@ -463,6 +466,12 @@ pruefe "belegt_tag: Sperre eines toten Nachtlaufs zählt nicht" "$(bt leer)" '^t
 print $$ > $T/bt-nacht/lauf.lock
 pruefe "belegt_tag: laufender Nachtlauf zählt als belegt" "$(bt leer)" '^tag=Nachtlauf läuft oder wartet '
 rm -f $T/bt-nacht/lauf.lock
+# Stufe 1 (Maintainer 9.12.2026, ENTSCHEIDUNGEN.md): eine andere Sitzung, die nur im Repo arbeitet, hält die Tagesroutine
+# nicht mehr auf; mit echtem Testlauf oder CI bleibt sie belegt; belegt() ohne Schalter meldet die Sitzung weiter
+pruefe "belegt_tag: Sitzung im Repo allein hält die Tagesroutine nicht auf (belegt() ohne Schalter meldet sie weiter)" \
+  "$(BT_SITZUNG=abcdef12-3456 bt leer)" '^tag=frei gesamt=Claude-Sitzung abcdef12 arbeitet gerade am Repo$'
+pruefe "belegt_tag: Sitzung mit echtem Testlauf hält auf" "$(BT_SITZUNG=abcdef12-3456 bt test)" '^tag=Testlauf \(halo_test\.py o\. ä\.\) '
+pruefe "belegt_tag: Sitzung und CI-Lauf hält auf" "$(BT_SITZUNG=abcdef12-3456 bt ci)" '^tag=CI-Lauf auf dem GitHub-Runner '
 
 # --- Leere Plan-Runde nicht stündlich wiederholen (Logikprüfung 27.11.2026, Punkt 7): Fingerabdruck und Entscheidung
 # über die Proben --fingerabdruck und --auslassen (kein Claude, kein Fetch, nur Testdateien und ein Wegwerf-Repo)
@@ -521,7 +530,8 @@ else print "FEHLER Auslassen in der Schleife: Verdrahtung nicht gefunden"; FEHLE
 trf() { HALO_JETZT=$1 HALO_TAGESROUTINE_CONF=$T/leer.conf zsh $SKRIPT --tag-release faellig "$2" "${3:-0}" $REPO 2>&1 }
 trd() { HALO_TAGESROUTINE_CONF=$T/leer.conf zsh $SKRIPT --tag-release deuten "$1" $REPO 2>&1 }
 pruefe "Tag-Release: Mi 2.12. (vor der Probe) inaktiv" "$(trf 2026-12-02T13:30:00+01:00 -)" '^nein kein Probetag'
-pruefe "Tag-Release: Do 10.12. (nach der Probe) inaktiv" "$(trf 2026-12-10T13:30:00+01:00 -)" '^nein kein Probetag'
+pruefe "Tag-Release: Do 10.12. und später dauerhaft zugelassen (Maintainer 9.12.)" "$(trf 2026-12-10T13:30:00+01:00 -)" '^jetzt'
+pruefe "Tag-Release: Mi 6.1.2027 weiter zugelassen" "$(trf 2027-01-06T13:30:00+01:00 -)" '^jetzt'
 pruefe "Tag-Release: Do 3.12. 12:59 → später (13:00), normale Arbeit geht weiter" "$(trf 2026-12-03T12:59:00+01:00 -)" \
   "^spaeter $(date -j -f '%F %T' '2026-12-03 13:00:00' +%s)\$"
 pruefe "Tag-Release: Do 3.12. 13:00 → Vorprüfung jetzt" "$(trf 2026-12-03T13:00:00+01:00 -)" '^jetzt$'
@@ -541,7 +551,7 @@ pruefe "Tag-Release: Release unter Tage heute → ohne Claude aus (Ausschluss)" 
 pruefe "Tag-Release: main hinter origin/main → Runde gleicht ab" "$(trd 'ABBRUCH: origin/main ist nicht in main enthalten (erst abgleichen) – kein Tag-Release')" '^runde$'
 pruefe "Trockenlauf Do 3.12. 12:00: Zeile Tag-Release (Probetag)" "$(lauf 2026-12-03T12:00:00+01:00 30)" \
   '^Tag-Release: Probetag: Vorprüfung ab 13:00 .*--tag --vorab.*alle 15 Min\. erneut bis 14:50.*bis 16:00'
-pruefe "Trockenlauf Do 10.12.: Tag-Release inaktiv" "$(lauf 2026-12-10T12:00:00+01:00 30)" '^Tag-Release: inaktiv \(kein Probetag'
+pruefe "Trockenlauf Do 10.12.: Tag-Release aktiv (dauerhaft)" "$(lauf 2026-12-10T12:00:00+01:00 30)" '^Tag-Release: Probetag: Vorprüfung ab 13:00'
 # Versuch mit Attrappen: Vorprüfung aus einem Ersatz-Skript, runde() schreibt die Ergebnisdatei; die Runde läuft über runde()
 # (claude -p --session-id, ID im Protokoll), deshalb übergeht belegt --ohne-aufrufer sie (tests/tag_release_test.zsh)
 TV=$(sed -n '/^tagrel_info() {/,/^}/p;/^tagrel_versuch() {/,/^}/p;/^tagrel_schritt() {/,/^}/p' $SKRIPT)

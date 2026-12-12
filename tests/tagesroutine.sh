@@ -26,7 +26,7 @@ export HALO_LAUF=tagesroutine
 #   Erste Plan-Runde bekommt rut_zeile (tests/release-nachtlauf-gescheitert.sh); bei „ja“ entscheidet der Director
 #   und veröffentlicht nur über tests/release-unter-tage.sh (erzwingt Uhrzeit, ein Release je Tag, belegt, grüne CI
 #   samt Windows über NUR_CI=1 release.sh). Ergebnis in <datum>-release-unter-tage.erg → Bericht, iPhone [info].
-# Tag-Release (Probe Do 3.12. bis Mi 9.12.2026; Fable 30.11.2026 im Auftrag des Maintainers, docs/release.md „Tag-Release“
+# Tag-Release (Probe ab Do 3.12.2026, seit 10.12.2026 dauerhaft und täglich; Fable 30.11.2026 im Auftrag des Maintainers, docs/release.md „Tag-Release“
 #   Punkte 1–8; verdrahtet im Auftrag des director 1.12.2026): ab TAGREL_BEGINN (13:00) zwischen zwei Runden zuerst die
 #   Vorprüfung ohne Sprachmodell tests/release-unter-tage.sh --tag --vorab. Belegt (Mac mini, Ungespeichertes, Fetch): ohne
 #   Claude warten, alle TAGREL_ABSTAND Minuten erneut, neue Versuche bis TAGREL_LETZTER_VERSUCH (14:50, damit die Runde das
@@ -34,7 +34,7 @@ export HALO_LAUF=tagesroutine
 #   Produkt-Commits), eine Tag-Release-Runde (Auftrag „Tag-Release“): Version, README-Commit, Notizen, dann
 #   tests/release-unter-tage.sh --tag (erzwingt alles erneut, Windows einmal wiederholt, Veröffentlichung bis 16:00).
 #   Endet der Lauf vorher, wartet das Skript ohne Claude auf 13:00 bzw. den nächsten Versuch. Ergebnis
-#   <datum>-tag-release.erg → Bericht „## Tag-Release“, iPhone [info]. Außerhalb der Probetage nichts.
+#   <datum>-tag-release.erg → Bericht „## Tag-Release“, iPhone [info]. Vor dem 3.12.2026 nichts.
 #   Probe: HALO_JETZT=<ISO> tagesroutine.sh --tag-release faellig <stand: -|warten|fertig> <bis Unix-Sek.> [<Repo>]
 #          tagesroutine.sh --tag-release deuten "<Zeile der Vorprüfung>" [<Repo>]
 # Zwischen-Releases im Volldampf (Maintainer 17.11.2026) macht nicht dieses Skript, sondern der eigenständige Wächter
@@ -52,8 +52,9 @@ export HALO_LAUF=tagesroutine
 #   angesparte Punkte (Rate × Stunden − heute im Sparmodus verbraucht) müssen die geschätzten Kosten je
 #   Eintrag decken (SPAR_KOSTEN_JE_EINTRAG, ab 3 Messungen deren Mittel), sonst bis zur vollen Stunde
 #   warten; nur SPAR_MODELL (Standard sonnet, bis 8.12.2026 haiku; Maintainer 8.12.2026 Punkt 4: „mit Sonnet statt Haiku
-#   bis zu fünf kleine App-Einträge am Tag“), nur vom director vorsortierte Einträge, höchstens SPAR_MAX_EINTRAEGE_TAG (5) je Tag
-#   bis 3 gemessen sind; Messungen in ~/halo-nacht/tagesroutine-spar.tsv (HALO_SPAR_DATEI).
+#   bis zu fünf kleine App-Einträge am Tag“; die feste Tagesgrenze entfällt seit Maintainer 11.12.2026, es zählt nur die
+#   Kostenprüfung oben), nur vom director vorsortierte Einträge und danach Einträge mit „Aufwand: <n> · Modell: Sonnet“,
+#   n ≤ SPAR_MAX_AUFWAND (Standard 4, tests/spar-aufwand.zsh); Messungen in ~/halo-nacht/tagesroutine-spar.tsv (HALO_SPAR_DATEI).
 #   Design-Ausnahme (Maintainer „Ja“ 2.12.2026): steht das heutige Datum in ~/halo-nacht/design-ausnahme.txt
 #   (HALO_DESIGN_AUSNAHME; eine Zeile JJJJ-MM-TT, „#“ Kommentar), bearbeitet der Sparmodus Einträge „design“ mit
 #   MODELL_STARK (eine Plan-Runde, falls noch kein Plan); alle anderen Einträge bleiben im Sparmodus.
@@ -75,7 +76,8 @@ export HALO_LAUF=tagesroutine
 #   Nach einem leeren Plan wird die nächste Plan-Runde ohne Claude ausgelassen, solange sich nichts geändert hat
 #   (Fingerabdruck, plan_fingerabdruck; Logikprüfung 27.11.2026 Punkt 7), spätestens nach 4 Stunden wieder echt.
 # Sparmodus-Arbeit (Maintainer 2.12.2026, Entwurf orga ~/halo-orga/vorschlag-sparmodus.md, Bau Fr 4.12., scharf Mo 7.12. 09:00):
-#   an jeder Wartestelle ohne Claude (warten/spar_warten, nichts_passend, ausgelassene, leere bzw. abgearbeitete Plan-Runde)
+#   an jeder Wartestelle ohne Claude (warten/spar_warten, nichts_passend, ausgelassene, leere bzw. abgearbeitete Plan-Runde,
+#   seit 10.12.2026 auch zu Beginn jeder Wartezeit bei belegtem Mac mini, Grund „belegt“)
 #   schreibt das Skript „Wartezeit ohne Claude bis HH:MM (<Grund>)“ ins Protokoll (der Wecker im Leitstand liest sie) und ruft
 #   bei SPAR_ARBEIT=an|trocken tests/sparmodus-arbeit.zsh <bis> <Grund> auf (kein Sprachmodell, kehrt sofort zurück);
 #   Bericht „## Sparmodus-Arbeit“ aus ~/halo-nacht/<datum>-sparmodus-arbeit.md. Standard SPAR_ARBEIT=aus.
@@ -134,7 +136,7 @@ KONF=(
   WOCHENTAGE "1 2 3 4 5 6 7"  START 09:00  START_WOCHENENDE 09:00  START_VOLLDAMPF 08:45  LETZTER_BEGINN 20:30  ENDE 22:00  LETZTER_BEGINN_VOLLDAMPF 23:30  ENDE_VOLLDAMPF 23:59
   RESET_WOCHENTAG 2  RESET_ZEIT 00:00
   WEIT_DARUNTER 8  IM_SOLL 3
-  SPAR_MAX 10  RESERVE_NACHT 15  SPAR_MAX_EINTRAEGE_TAG 5  SPAR_KOSTEN_JE_EINTRAG 1.0  SPAR_MODELL sonnet
+  SPAR_MAX 10  RESERVE_NACHT 15  SPAR_KOSTEN_JE_EINTRAG 1.0  SPAR_MODELL sonnet  SPAR_MAX_AUFWAND 4  SPAR_URSACHE_MIN 20
   FUENF_STUNDEN_MAX 80  PAUSE_OHNE_ENDE 60  FENSTER_RESERVE ''
   MODELL_STARK opus  MODELL_ROUTINE sonnet  MODELL_FABLE fable  FABLE_5H_MAX 50  FABLE_JE_LAUF 1
   MAX_COMMITS_TAG 40 BELEGT_WARTEN 60  MAX_COMMITS_VOLLDAMPF 0
@@ -152,6 +154,7 @@ conf_laden() {   # nur SCHLÜSSEL=Wert, kein Code wird ausgeführt
     [[ $z == (#b)([A-Z0-9_]##)=(*) ]] || continue
     k=$match[1] v=$match[2]
     [[ $k == DROSSEL_* ]] && continue   # Schwellen der Kontingent-Drossel liest drossel_stufe selbst (lauf-hilfen.zsh)
+    [[ $k == SPAR_MAX_EINTRAEGE_TAG ]] && continue   # entfallen (Maintainer 11.12.2026), alte Kopien still übergehen
     (( ${+KONF[$k]} )) || { print -u2 "tagesroutine.conf: unbekannter Schlüssel $k – übergangen"; continue }
     KONF[$k]=$v
   done < $KONF_DATEI
@@ -201,12 +204,12 @@ rut_zeile() {   # <datum> → eine Zeile für den Auftrag der ersten Plan-Runde
     print -r -- "${g} – nichts zu entscheiden"
   fi
 }
-# Tag-Release (Probe 3.–9.12.2026, Kopf der Datei). tagrel_faellig: reine Zeitlogik, gibt aus
+# Tag-Release (seit 10.12.2026 dauerhaft, Kopf der Datei). tagrel_faellig: reine Zeitlogik, gibt aus
 #   „nein <Grund>“ (heute nichts mehr), „spaeter <Unix-Sek.>“ (vor 13:00, normale Arbeit geht weiter),
 #   „warten <Unix-Sek.>“ (belegt, ohne Claude bis zum nächsten Versuch warten) oder „jetzt“ (Vorprüfung fällig).
 tagrel_faellig() {   # <jetzt Unix-Sek.> <datum> <stand: leer|-|warten|fertig> <nächster Versuch Unix-Sek.>
   local b l
-  [[ $2 > 2026-12-02 && $2 < 2026-12-10 ]] || { print -r -- "nein kein Probetag (Tag-Release nur 2026-12-03 bis 2026-12-09)"; return 0 }
+  [[ $2 > 2026-12-02 ]] || { print -r -- "nein kein Probetag (Tag-Release erst ab 2026-12-03)"; return 0 }
   [[ $3 == fertig ]] && { print -r -- "nein heute schon entschieden"; return 0 }
   b=$(date -j -f '%F %H:%M:%S' "$2 $KONF[TAGREL_BEGINN]:00" +%s) l=$(date -j -f '%F %H:%M:%S' "$2 $KONF[TAGREL_LETZTER_VERSUCH]:00" +%s)
   (( $1 < b )) && { print -r -- "spaeter $b"; return 0 }
@@ -285,7 +288,7 @@ weit, band = zahl("K_WEIT_DARUNTER", 8), zahl("K_IM_SOLL", 3)
 h5max, fmax = zahl("K_FUENF_STUNDEN_MAX", 80), zahl("K_FABLE_5H_MAX", 50)
 stark, routine = e["K_MODELL_STARK"], e["K_MODELL_ROUTINE"]
 spar_max, reserve = zahl("K_SPAR_MAX", 10), zahl("K_RESERVE_NACHT", 15)
-spar_tag, kosten0 = zahl("K_SPAR_MAX_EINTRAEGE_TAG", 1), zahl("K_SPAR_KOSTEN_JE_EINTRAG", 1.0)
+kosten0 = zahl("K_SPAR_KOSTEN_JE_EINTRAG", 1.0)
 spar_m = e.get("K_SPAR_MODELL") or "sonnet"
 # Montag (Maintainer 8.12.2026 Punkt 3, Satz h: „die Reserve von 15 Punkten entfällt am Montag nach dem Nachtlauf“): die
 # Tagesroutine beginnt erst nach dem Nachtlauf; montags zählt nur das Wochenziel 99 %, also Reserve 1 (100 − 99)
@@ -363,20 +366,16 @@ else:
         angespart = rate * seit - verbraucht
         kosten, quelle = (sum(gemessen) / len(gemessen), "Mittel aus %d Messungen" % len(gemessen)) \
             if len(gemessen) >= 3 else (kosten0, "Standard, %d von 3 gemessen" % len(gemessen))
-        grenze = len(gemessen) < 3 and eintraege >= spar_tag
         bis = volle
         aus.update(STUFE="Sparmodus (0 < Abstand ≤ %g)" % spar_max, M_KOMPLEX=spar_m, M_ROUTINE=spar_m,
                    SPAR_RATE="%.2f" % rate, SPAR_REST="%.1f" % rest, SPAR_RESERVE="%g" % reserve,
                    SPAR_STD="%.1f" % std_rest, SPAR_ANGESPART="%.2f" % angespart, SPAR_KOSTEN="%.2f" % kosten,
                    SPAR_KOSTEN_QUELLE=quelle, SPAR_HEUTE="%d" % eintraege,
-                   SPAR_GRENZE=("%g" % spar_tag) if len(gemessen) < 3 else "keine (3 gemessen)",
+                   SPAR_GRENZE="keine (nur Kostenprüfung)",
                    SPAR_VERBRAUCHT="%.2f" % verbraucht, SPAR_MODELL=spar_m)
         if rate <= 0:
             aus.update(ENTSCHEIDUNG="nichts", M_KOMPLEX="-", M_ROUTINE="-",
                        GRUND="Sparmodus: Rest %.1f nicht über der Reserve %g – nichts Neues bis zum Reset" % (rest, reserve))
-        elif grenze:
-            aus.update(ENTSCHEIDUNG="nichts", M_KOMPLEX="-", M_ROUTINE="-",
-                       GRUND="Sparmodus: heute %d Eintrag bearbeitet (höchstens %g je Tag, bis 3 gemessen) – nichts Neues bis morgen" % (eintraege, spar_tag))
         elif angespart < kosten:
             aus.update(ENTSCHEIDUNG="spar_warten", SPAR_WARTEN_BIS=bis.isoformat(timespec="minutes"),
                        WARTEN_BIS=bis.isoformat(timespec="minutes"),
@@ -493,7 +492,7 @@ entscheiden() {
     K_RESET_WOCHENTAG=$KONF[RESET_WOCHENTAG] K_RESET_ZEIT=$KONF[RESET_ZEIT] K_WOCHENTAGE=$KONF[WOCHENTAGE] \
     K_START=$KONF[START] K_START_WOCHENENDE=$KONF[START_WOCHENENDE] K_START_VOLLDAMPF=$KONF[START_VOLLDAMPF] K_ENDE=$KONF[ENDE] K_LETZTER_BEGINN=$KONF[LETZTER_BEGINN] \
     K_WEIT_DARUNTER=$KONF[WEIT_DARUNTER] K_IM_SOLL=$KONF[IM_SOLL] K_FUENF_STUNDEN_MAX=$KONF[FUENF_STUNDEN_MAX] \
-    K_SPAR_MAX=$KONF[SPAR_MAX] K_RESERVE_NACHT=$KONF[RESERVE_NACHT] K_SPAR_MAX_EINTRAEGE_TAG=$KONF[SPAR_MAX_EINTRAEGE_TAG] \
+    K_SPAR_MAX=$KONF[SPAR_MAX] K_RESERVE_NACHT=$KONF[RESERVE_NACHT] \
     K_SPAR_KOSTEN_JE_EINTRAG=$KONF[SPAR_KOSTEN_JE_EINTRAG] K_SPAR_MODELL=$KONF[SPAR_MODELL] K_SPAR_DATEI=$SPAR_DATEI \
     K_PAUSE_OHNE_ENDE=$KONF[PAUSE_OHNE_ENDE] K_FABLE_5H_MAX=$KONF[FABLE_5H_MAX] K_FENSTER_RESERVE=$KONF[FENSTER_RESERVE] \
     K_MODELL_STARK=$KONF[MODELL_STARK] K_MODELL_ROUTINE=$KONF[MODELL_ROUTINE] \
@@ -989,6 +988,14 @@ for i in {1..30}; do
   (( i == 1 )) && log "warte: Nachtlauf läuft noch"; sleep 60
 done
 
+# Erste Runde: vorgezogene Doku-Prüfung an Werktagen (director 10.12.2026; Auslöser doku_geaendert in vorpruefung.zsh:
+# mehr als 150 hinzugekommene Zeilen in AGENTS.md oder ENTSCHEIDUNGEN.md seit der Marke). Startet abgekoppelt im
+# Hintergrund, die Tagesroutine wartet nicht auf sie (mac_belegt zählt doku.lock werktags nicht); samstags startet sie
+# wie bisher der LaunchAgent. In einer Unterschale, damit vorpruefung.zsh nichts in diesem Skript überschreibt.
+DOKU_VP=$HIER/vorpruefung.zsh DOKU_WP=$HIER/wochenpruefung.sh
+[[ -r $DOKU_VP && -r $DOKU_WP ]] || DOKU_VP=$REPO/tests/vorpruefung.zsh DOKU_WP=$REPO/tests/wochenpruefung.sh
+log "Doku-Prüfung: $( source $DOKU_VP; doku_vorziehen $DOKU_WP $REPO $DIR 2>>$LOG )"
+
 # Arbeitskopie auf dem Zweig des Tages (Maintainer 18.11.2026); ohne sie keine Runde, nie ersatzweise main
 if ! arbeitskopie_bereit $WT $PRUEF; then
   log "Arbeitskopie nicht bereit: $AK_INFO – kein Lauf"
@@ -1002,7 +1009,7 @@ log "Arbeitskopie: $AK_INFO"
 runde() {   # <Modell> <Prompt> <Ausgabe>
   # vor der Runde main nachziehen (vor t0: der Merge-Commit liegt in keiner Runde und zählt nicht als eigener)
   main_nachziehen $WT $PRUEF; log "Prüfzweig: $NZ_INFO"
-  local sid=$(uuidgen | tr A-Z a-z) t0=$(date +%s)
+  local sid=${RUNDE_SID:-$(uuidgen | tr A-Z a-z)} t0=$(date +%s)   # RUNDE_SID: Sparmodus-Runde (Wache der Ursachensuche)
   log "Runde mit $1, Sitzung $sid"
   # harte Grenze jede Minute neu: nach „Volldampf aus“ gilt sofort ENDE ohne Volldampf (22:00)
   ( while (( $(date +%s) < $(grenzen_setzen; print $HART) )); do sleep 60; done; pkill -f -- "--session-id $sid" ) &
@@ -1125,6 +1132,26 @@ offene_planzeilen() {
 }
 
 
+# Nach einer Sparmodus-Runde: hat tests/spar-ursache-wache.zsh die Ursachensuche abgebrochen (Marke da), Ergebnisdatei
+# „nichts_passend …“ samt Eintrag schreiben, Notiz am Eintrag (spar-aufwand.zsh hochstufen: Aufwand + 2, nie wieder
+# automatisch) und Ungespeichertes der Runde in der Arbeitskopie mit git stash sichern. Rückgabe 1 ohne Marke.
+spar_ursache_abbruch() {   # <Marke> <Ergebnisdatei> <Minuten>
+  [[ -s $1 ]] || return 1
+  local z=$(head -1 $1) e id sa=${HALO_SPAR_AUFWAND:-$HIER/spar-aufwand.zsh}
+  [[ -r $sa ]] || sa=$REPO/tests/spar-aufwand.zsh
+  e=${${z#* }#eintrag }; id=${e%%[[:space:]]*}
+  print -rl -- "nichts_passend Ursachensuche nach $3 Min. ohne Befund, Abbruch durch das Skript" "eintrag $e" > $2
+  log "Sparmodus: Ursachensuche nach $3 Min. ohne Befund abgebrochen (${e:-ohne Eintrag})"
+  if [[ $id == PVTI_* ]]; then
+    zsh $sa hochstufen $id "Ursachensuche nach $3 Min. ohne Befund, Abbruch durch das Skript" >>$LOG 2>&1 \
+      || log "Sparmodus: Notiz am Eintrag $id gescheitert (spar-aufwand.zsh hochstufen)"
+  fi
+  if [[ -n ${WT:-} && -n $(git -C $WT status --porcelain --untracked-files=no 2>/dev/null) ]]; then
+    git -C $WT stash push -q -m "Tagesroutine: Abbruch Ursachensuche ${id:-?}" 2>>$LOG && log "Sparmodus: Ungespeichertes der Runde mit git stash gesichert"
+  fi
+  return 0
+}
+
 # Sparmodus-Arbeit an einer Wartestelle (Kopf der Datei): Zeile für den Wecker, dann ggf. tests/sparmodus-arbeit.zsh
 SA_MD=
 spar_arbeit() {   # <bis Unix-Sek.> <Grund>
@@ -1143,13 +1170,12 @@ spar_arbeit() {   # <bis Unix-Sek.> <Grund>
 # (Doku-Prüfung 7.11.2026 bis 09:57); der Rundgang (Sa 10:00, derzeit pausiert) wartet bis 14:00. Sie sehen
 # unsere Claude-Runden nicht als belegt (aktive_sitzung() übergeht eigene Läufe), daher warten wir.
 # Ungespeichertes in ~/halo-spaces hält die Tagesroutine nicht mehr auf (BELEGT_OHNE_REPO, Umbau P2 K3, Satz P2 des
-# Maintainers 25.11.2026): sie arbeitet seit 18.11.2026 in ~/halo-tagesroutine; CI, Testläufe, andere Sitzungen zählen weiter.
+# Maintainers 25.11.2026): sie arbeitet seit 18.11.2026 in ~/halo-tagesroutine. Seit 10.12.2026 hält auch eine andere
+# Sitzung, die nur im Repo arbeitet, sie nicht mehr auf (Maintainer 9.12.2026, ENTSCHEIDUNGEN.md; mac_belegt in
+# lauf-hilfen.zsh); CI, Testläufe, Thunderbird, Ports, Windows-VM und Release zählen weiter. Vor jedem eigenen Testlauf
+# prüft die Runde dasselbe mit tests/mac-frei.zsh (tagesroutine-auftrag.md Regel 1).
 belegt_tag() {
-  local l
-  for l in lauf:Nachtlauf woche:Wochenprüfung doku:Doku-Prüfung rundgang:Design-Rundgang; do
-    [[ -e $DIR/${l%%:*}.lock ]] && kill -0 $(<$DIR/${l%%:*}.lock) 2>/dev/null && { print "${l#*:} läuft oder wartet"; return 0 }
-  done
-  BELEGT_OHNE_REPO=1 belegt
+  mac_belegt $DIR
 }
 
 # --- Kontingent am Anfang ---
@@ -1163,9 +1189,16 @@ while true; do
   # verwaiste Test-Thunderbird zuerst beenden (lauf-hilfen.zsh, Maintainer 25.11.2026), sonst hielten sie die Routine als
   # „Thunderbird mit Marionette“ auf
   VW_ZEILE=$(verwaiste_tb_beenden); [[ ${VW_ZEILE##*: } == <-> ]] && VERWAIST_N=$(( VERWAIST_N + ${VW_ZEILE##*: } ))
-  # Mac belegt (CI, Testlauf, andere Sitzung, ungespeicherte Änderungen, Routine)? Warten, dann neu versuchen
+  # Mac mini belegt (CI, Testlauf, Thunderbird, Ports, Windows-VM, Release, Routine)? Warten, dann neu versuchen.
+  # Zu Beginn jeder Wartezeit einmal die Sparmodus-Arbeit (ihre Linux-Arbeiten brauchen den Mac mini nicht, die Arbeiten
+  # mit Mac mini sperrt sie selbst; Fable-Bericht 9.12.2026 Abschnitt 12 Schritt 3); vor „warte:“, damit der Leitstand
+  # als letzte Zeile den Grund liest
   w=0
   while GRUND=$(belegt_tag) && (( w < KONF[BELEGT_WARTEN] && $(date +%s) < LETZTER )); do
+    if (( w == 0 )); then
+      sa_bis=$(( $(date +%s) + KONF[BELEGT_WARTEN] * 60 )); (( sa_bis > LETZTER )) && sa_bis=$LETZTER
+      spar_arbeit $sa_bis belegt
+    fi
     log "warte: $GRUND"
     # in jeder Warterunde, die an Thunderbird mit Marionette bzw. einem belegten Port hängt, verwaiste Test-Thunderbird
     # beenden (Umbau P2 K2, Satz P2 des Maintainers 25.11.2026); tut nichts, solange ein Testlauf oder die CI läuft
@@ -1206,13 +1239,22 @@ while true; do
     ABSCHNITTE+=($DIR/$TAG-tagesroutine-$N.md)
     MODELLE_GENUTZT+=("Sparmodus-Runde $N: $E[SPAR_MODELL]")
     log "$SZ – Runde mit $E[SPAR_MODELL]"
+    # feste Grenze der Ursachensuche (director 8.12.2026, im Code): Wache neben der Runde, Abbruch durch das Skript
+    US=$DIR/$TAG-tagesroutine-$N.suche UB=$DIR/$TAG-tagesroutine-$N.befund UM=$DIR/$TAG-tagesroutine-$N.ursache-abbruch
+    rm -f $US $UB $UM; RUNDE_SID=$(uuidgen | tr A-Z a-z)
+    UW=$HIER/spar-ursache-wache.zsh; [[ -r $UW ]] || UW=$REPO/tests/spar-ursache-wache.zsh
+    zsh $UW $US $UB $RUNDE_SID $UM $KONF[SPAR_URSACHE_MIN] 2>>$LOG &
+    UWACHE=$!
     runde $E[SPAR_MODELL] "$(kopf)
 
 JETZT: Sparmodus-Runde (Abschnitt „Sparmodus“ des Auftrags). Modell dieser Runde: $E[SPAR_MODELL] (Sparmodus-Modell; nur vom director vorsortierte kleine App-Einträge aus der Vorrang-Liste). $SZ.
 Heute schon bearbeitet (nicht noch einmal nehmen): $(cut -f1 $DIR/$TAG-tagesroutine-erledigt.txt 2>/dev/null | tr '\n' ' ').
-Ergebnisdatei: $ERG (Zeile 1 Ergebnis, Zeile 2 „eintrag <Item-ID> <Titel>“, siehe Auftrag). Berichtsabschnitt: $DIR/$TAG-tagesroutine-$N.md." \
+Ergebnisdatei: $ERG (Zeile 1 Ergebnis, Zeile 2 „eintrag <Item-ID> <Titel>“, siehe Auftrag). Berichtsabschnitt: $DIR/$TAG-tagesroutine-$N.md.
+Ursachensuche (Grenze $KONF[SPAR_URSACHE_MIN] Min., das Skript bricht ab): sobald du einen Eintrag gewählt hast, sofort „eintrag <Item-ID> <Titel>“ nach $US schreiben; sobald die Ursache belegt ist, „befund <ein Satz>“ nach $UB." \
       $DIR/$TAG-tagesroutine-$N.txt
     rc=$?
+    kill $UWACHE 2>/dev/null; RUNDE_SID= UWACHE=
+    spar_ursache_abbruch $UM $ERG $KONF[SPAR_URSACHE_MIN] && rc=0
     DAUER=$(( ($(date +%s) - T0 + 59) / 60 ))
     kontingent_lesen || K_WOCHE=
     NACH=$K_WOCHE
@@ -1465,5 +1507,11 @@ if [[ -z $TROCKEN && -r $REPO/tests/abendlauf.zsh ]]; then
   ABEND=$(zsh $REPO/tests/abendlauf.zsh $PRUEF $TAG 2>>$LOG)
   log "Abendlauf: ${ABEND:-keine Ausgabe}"
   [[ -n $ABEND ]] && print -r -- $'\n## Abendlauf des Tageszweigs\n\n'"$ABEND" >> $BERICHT
+fi
+# Sparmodus-Arbeit in der Lücke 22:00 bis 00:40 (Termin „Sparmodus-Arbeit in den Lücken“, director 8.12.2026): Schleife im
+# Hintergrund, nur bei aktivem Sparmodus und freiem Mac mini (tests/sparmodus-luecke.zsh entscheidet selbst, ohne Claude)
+if [[ -z $TROCKEN ]]; then
+  SL=$HIER/sparmodus-luecke.zsh; [[ -r $SL ]] || SL=$REPO/tests/sparmodus-luecke.zsh
+  [[ -r $SL ]] && { nohup zsh $SL --schleife $REPO >/dev/null 2>&1 &! } && log "Sparmodus-Lücke: Schleife gestartet (bis 00:40)"
 fi
 exit 0

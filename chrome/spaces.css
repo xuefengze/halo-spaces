@@ -162,6 +162,14 @@
   color: var(--mt-folder-count) !important;
 }
 
+/* Der Pfeil dreht sich nur, wenn man selbst auf- oder zuklappt: Thunderbird
+   setzt den Zustand (checked) bei jedem Wechsel in Kalender oder Aufgaben neu,
+   die Drehung (150 ms) lief dann in den ersten Bildern jedes Wechsels ab
+   (gemessen: Pfeil 17 → 12 px breit über rund 70 ms) */
+.calendar-list-header:not(:hover, :focus-visible) > img {
+  transition: none !important;
+}
+
 #calendar-list {
   background: transparent !important;
   padding: 0 8px !important;
@@ -844,9 +852,10 @@ calendar-minimonth:not(#calMinimonth, #today-minimonth, #from-minimonth, #to-min
   gap: 2px !important;
   border: none !important;
   border-radius: var(--mt-radius-capsule, 999px) !important;
-  /* plastisch wie die Kapseln der Symbolleisten (17.11.2026) */
-  background: var(--mt-cap-fill) !important;
-  box-shadow: var(--mt-cap-solo-shadow) !important;
+  /* plastisch wie die Kapseln der Symbolleisten (17.11.2026; Kapseln C
+     „Neu 2“ als ein Stück, Maintainer 8.12.2026) */
+  background: var(--mt-cap-face) !important;
+  box-shadow: var(--mt-cap-whole) !important;
 }
 
 #viewToggle .calview-toggle-item {
@@ -895,8 +904,8 @@ calendar-minimonth:not(#calMinimonth, #today-minimonth, #from-minimonth, #to-min
   padding: 3px !important;
   border: none !important;
   border-radius: var(--mt-radius-capsule, 999px) !important;
-  background: var(--mt-cap-fill) !important;
-  box-shadow: var(--mt-cap-solo-shadow) !important;
+  background: var(--mt-cap-face) !important;
+  box-shadow: var(--mt-cap-whole) !important;
 }
 
 #calendarControls .button-group > button {
@@ -3166,9 +3175,10 @@ menuitem.percent-100-menuitem > :is(.menu-text, .menu-iconic-text)::before {
 }
 
 /* Überschrift (setzt die Erweiterung) auf derselben Höhe und im selben Stil
-   wie „Favoriten“ in der Mail */
+   wie „Favoriten“ in der Mail, an der Kante aller Abschnittstitel (x = 16,
+   Maintainer 6.12.2026 „variante a find ich gut.“) */
 #mcBooksHeader {
-  padding: 14px 16px 6px 37px !important;
+  padding: 14px 16px 6px 16px !important;
   font-size: calc(11px * var(--mt-font-scale, 1)) !important;
   line-height: calc(14px * var(--mt-font-scale, 1)) !important;
   font-weight: 600 !important;
@@ -4385,6 +4395,13 @@ splitter.splitter:has(+ .conv-bottom) {
    Einstellungen (die Seitenleiste daneben hat sie schon) */
 :root[mc-embedded] #accountTreeBox .sidebar-footer-list,
 :root[mc-embedded] #preferencesButton {
+  display: none !important;
+}
+
+/* Einstellungen beim Öffnen: Thunderbirds Fußzeile (Kontoeinstellungen,
+   Add-ons) gleich so, wie sie am Ende ist – weg, solange die Erweiterung ihre
+   Kategorien dafür noch anlegt (mc-footer-wait), statt kurz zu erscheinen */
+:root[mc-footer-wait] #pref-category-box .sidebar-footer-list {
   display: none !important;
 }
 
@@ -6047,6 +6064,20 @@ addon-card .addon-inline-options {
   border: none !important;
 }
 
+/* Menüleiste unter Windows und Linux so hoch wie im Hauptfenster: Thunderbird
+   macht sie unter Windows 20,5 px hoch, dann lagen Kapseln und Symbole auf
+   halben Bildpunkten, und der Kreis unter der Maus rastete bei Maßstab 1
+   anders ein als das Symbol (1 px zu tief; Prüfung „Knöpfe: Kreis unter der
+   Maus und gedrückt mittig“, Windows-Lauf 48402517514) */
+@media not (-moz-platform: macos) {
+  #compose-toolbar-menubar2:not([autohide="true"][inactive="true"]) {
+    block-size: var(--mt-menubar-h, 22px) !important;
+    min-block-size: var(--mt-menubar-h, 22px) !important;
+    padding-block: 0 !important;
+    align-items: center !important;
+  }
+}
+
 #composeToolbar2 {
   min-height: 52px !important;
   padding: 8px 12px !important;
@@ -6681,28 +6712,15 @@ addon-card .addon-inline-options {
   margin: 0 !important;
 }
 
-#composeToolbar2 > #mcFormatToggle[checked] {
-  background: var(--mt-control-hover) !important;
-}
-
-/* Verschlüsseln/Signieren eingeschaltet: Schloss bzw. Siegel gefüllt in
-   Akzentfarbe auf getönter Kapsel (wie Apple Mail) – ein- und ausgeschaltet
-   sahen sonst gleich aus */
-#composeToolbar2 > :is(#button-encryption, #button-signing):is([checked="true"], [checked=""]) {
-  background: color-mix(in srgb, var(--mt-accent) 16%, transparent) !important;
-  color: var(--mt-accent) !important;
-}
-
-#composeToolbar2 > :is(#button-encryption, #button-signing):is([checked="true"], [checked=""]) .toolbarbutton-icon {
-  -moz-context-properties: fill, fill-opacity, stroke !important;
-  fill: var(--mt-accent) !important;
-  fill-opacity: 1 !important;
-  stroke: var(--mt-accent) !important;
-}
-
-#composeToolbar2 > :is(#button-encryption, #button-signing):is([checked="true"], [checked=""]):not([disabled]):hover {
-  background: color-mix(in srgb, var(--mt-accent) 24%, transparent) !important;
-}
+/* Eingeschaltete Knöpfe im Verfassen-Fenster ändern ihr Aussehen nicht
+   (Maintainer 8.12.2026 im Kanal designer: „bei apple mail haben die buttons
+   im verfassen fenster tatsächlich optisch keinen inaktiven zustand. …“ und
+   „ich möchte tatsächlich nur beim schloss ein aktiv/inaktiv icon. ein
+   offenes schloss und ein geschlossenes schloss. beides soll die selbe farbe
+   haben und das aktive nicht blau leuchten wie in deinem vorschlag.“): „Aa“
+   und Signieren bleiben eingeschaltet wie ausgeschaltet, das Schloss wechselt
+   nur die Form (offen --icon-lock-disabled, zu --icon-lock, beide von
+   Thunderbird je nach Zustand gesetzt) in der normalen Symbolfarbe */
 
 /* Verfassen-Kapseln wie die Mail-Symbolleiste (Entscheidung 17.11.2026,
    Möglichkeit 2): Kapseln und Senden 38 px hoch; unter der Maus nicht mehr
@@ -6743,16 +6761,6 @@ addon-card .addon-inline-options {
   box-shadow: var(--mt-btn-lite-shadow, none) !important;
 }
 
-/* (Verschlüsseln/Signieren eingeschaltet behalten unter der Maus ihre
-   getönte Kapsel, der Kreis kommt darüber) */
-#composeToolbar2 > :is(#button-encryption, #button-signing):is([checked="true"], [checked=""]):not([disabled]):is(:hover, :hover:active) {
-  background: color-mix(in srgb, var(--mt-accent) 16%, transparent) !important;
-}
-
-#composeToolbar2 > #mcFormatToggle[checked]:not([disabled]):is(:hover, :hover:active) {
-  background: var(--mt-control-hover) !important;
-}
-
 #composeToolbar2 > toolbarbutton:not([is="toolbarbutton-menu-button"], #button-send, #mcSendLater)::after,
 #composeToolbar2 > toolbarbutton[is="toolbarbutton-menu-button"] > .toolbarbutton-menubutton-button::after {
   content: "" !important;
@@ -6772,12 +6780,14 @@ addon-card .addon-inline-options {
 #composeToolbar2 > toolbarbutton[is="toolbarbutton-menu-button"]:not([disabled]) > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker):not([disabled]):hover::after {
   opacity: 1 !important;
   box-shadow: var(--mt-btn-ring) !important;
+  translate: 0 calc(-1 * var(--mt-cap-dot-lift-a)) !important;
 }
 
 #composeToolbar2 > toolbarbutton:not([is="toolbarbutton-menu-button"], #button-send, #mcSendLater):not([disabled]):hover:active::after,
 #composeToolbar2 > toolbarbutton[is="toolbarbutton-menu-button"]:not([disabled]) > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker):not([disabled]):hover:active::after {
   background-color: var(--mt-cap-press) !important;
   box-shadow: var(--mt-btn-press-in) !important;
+  translate: none !important;
 }
 
 #composeToolbar2 > #button-send {
@@ -6861,14 +6871,17 @@ addon-card .addon-inline-options {
   }
 }
 
-/* Verfassen-Kapseln plastisch wie die Mail-Symbolleiste (plastische
-   Kapseln, 17.11.2026): helle Fläche, feine Kante an den Enden, leiser
-   Schatten; bleibt unter der Maus und gedrückt (der Kreis zeigt den
-   Zustand), gesperrt flach ohne Kante und Schatten */
+/* Verfassen-Kapseln wie die Mail-Symbolleiste (plastische Kapseln,
+   17.11.2026; Kapseln C „Neu 2“, Maintainer 8.12.2026 im Kanal designer
+   auf die Frage „Soll ich die Verfassen-Leiste als Nachtrag an I6FHI
+   hängen?“: „ja“): dieselben Werte --mt-cap-face/--mt-cap-whole, jede
+   Kapsel ein Stück (geteilte Knöpfe mit ⌄ sind ein Element, Kante und
+   Schatten laufen über beide Hälften); bleibt unter der Maus und gedrückt
+   (der Kreis zeigt den Zustand), gesperrt flach ohne Kante und Schatten */
 #composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater),
 #composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):not([disabled]):is(:hover, :hover:active) {
-  background: var(--mt-cap-fill) !important;
-  box-shadow: var(--mt-cap-solo-shadow) !important;
+  background: var(--mt-cap-face) !important;
+  box-shadow: var(--mt-cap-whole) !important;
 }
 
 #composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater)[disabled] {
@@ -10628,40 +10641,54 @@ menupopup menucaption {
   padding: 0 !important;
 }
 
-/* plastisch wie die Kapseln der Mail-Symbolleiste (17.11.2026); gesperrt flach */
+/* plastisch wie die Kapseln der Mail-Symbolleiste (17.11.2026; Kapseln C
+   „Neu 2“ als ein Stück, Maintainer 8.12.2026: „variante neu 2 bitte
+   inklusive dem durchgehendem schatten bei allen kapseln.“): jedes Stück malt
+   nur die Fläche; einzeln stehende Knöpfe zeichnen Kante, Lichtlinie und
+   Schatten selbst (das „+“ in Kalender und Aufgaben steht immer allein, sein
+   Nachbar ist ausgeblendet), bei „Neues Adressbuch | Neue Liste“ (eigene
+   Anordnung) zeichnet sie eine Auflage am ersten Stück einmal über beide
+   Stücke (gleich breit), so läuft der Schatten unter dem Stoß durch;
+   gesperrt flach */
 #unifiedToolbarContent > li:is(
   [item-id="create-contact"], [item-id="create-address-book"], [item-id="create-list"],
   [item-id="new-event"], [item-id="new-task"]
 ) {
-  background: var(--mt-cap-fill) !important;
-  box-shadow: var(--mt-cap-shadow) !important;
+  background: var(--mt-cap-face) !important;
+  box-shadow: none !important;
 }
 
-#unifiedToolbarContent > li[item-id="create-contact"],
-#unifiedToolbarContent > li[item-id="new-event"]:not(:has(+ li[item-id="new-task"]:not([hidden]))),
-#unifiedToolbarContent > li[item-id="new-task"]:not(li[item-id="new-event"]:not([hidden]) + li) {
-  box-shadow: var(--mt-cap-solo-shadow) !important;
+#unifiedToolbarContent > li:is([item-id="create-contact"], [item-id="new-event"], [item-id="new-task"]),
+#unifiedToolbarContent > li[item-id="create-address-book"]:not(:has(+ li[item-id="create-list"]:not([hidden]))),
+#unifiedToolbarContent > li[item-id="create-list"]:not(li[item-id="create-address-book"]:not([hidden]) + li) {
+  box-shadow: var(--mt-cap-whole) !important;
 }
 
-/* „Neuer Termin | Neue Aufgabe“ zusammen: Kante nur an den Enden */
-#unifiedToolbarContent > li[item-id="new-event"]:has(+ li[item-id="new-task"]:not([hidden])):dir(ltr),
-#unifiedToolbarContent > li[item-id="new-event"]:not([hidden]) + li[item-id="new-task"]:dir(rtl) {
-  box-shadow: inset 1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+#unifiedToolbarContent > li[item-id="create-address-book"]:has(+ li[item-id="create-list"]:not([hidden])) {
+  z-index: 1 !important;
 }
 
-#unifiedToolbarContent > li[item-id="new-event"]:not([hidden]) + li[item-id="new-task"]:dir(ltr),
-#unifiedToolbarContent > li[item-id="new-event"]:has(+ li[item-id="new-task"]:not([hidden])):dir(rtl) {
-  box-shadow: inset -1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+/* (beide Stücke 44 px wie in der Mail-Symbolleiste, die Auflage misst die
+   Kapsel als zwei gleich breite Stücke; „Neues Adressbuch“ war 39 px) */
+#unifiedToolbarContent > li:is([item-id="create-address-book"], [item-id="create-list"]),
+#unifiedToolbarContent > li:is([item-id="create-address-book"], [item-id="create-list"]) button {
+  min-width: 44px !important;
+  flex-shrink: 0 !important;
 }
 
-#unifiedToolbarContent > li[item-id="create-address-book"]:dir(ltr),
-#unifiedToolbarContent > li[item-id="create-list"]:dir(rtl) {
-  box-shadow: inset 1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
-}
-
-#unifiedToolbarContent > li[item-id="create-list"]:dir(ltr),
-#unifiedToolbarContent > li[item-id="create-address-book"]:dir(rtl) {
-  box-shadow: inset -1px 0 0 var(--mt-cap-edge), var(--mt-cap-shadow) !important;
+#unifiedToolbarContent > li[item-id="create-address-book"]:has(+ li[item-id="create-list"]:not([hidden]))::before {
+  content: "" !important;
+  display: block !important;
+  position: absolute !important;
+  top: 0 !important;
+  bottom: auto !important;
+  inset-inline-start: 0 !important;
+  width: 200% !important;
+  height: 100% !important;
+  border-radius: 999px !important;
+  background: none !important;
+  box-shadow: var(--mt-cap-whole) !important;
+  pointer-events: none !important;
 }
 
 #unifiedToolbarContent > li:is(
@@ -10669,6 +10696,10 @@ menupopup menucaption {
   [item-id="new-event"], [item-id="new-task"]
 ):not(:has(button:not([disabled]))) {
   background: var(--mt-control) !important;
+  box-shadow: none !important;
+}
+
+#unifiedToolbarContent > li[item-id="create-address-book"]:not(:has(button:not([disabled]))):has(+ li[item-id="create-list"]:not([hidden]):not(:has(button:not([disabled]))))::before {
   box-shadow: none !important;
 }
 
@@ -10731,6 +10762,12 @@ menupopup menucaption {
 ):has(button:hover:not([disabled]))::after {
   opacity: 1 !important;
   box-shadow: var(--mt-btn-ring) !important;
+  translate: 0 calc(-1 * var(--mt-cap-dot-lift)) !important;
+}
+
+/* („Neuer Kontakt“: Fläche und Kante auf ::after) */
+#unifiedToolbarContent > li[item-id="create-contact"]:has(button:hover:not([disabled]))::after {
+  translate: 0 calc(-1 * var(--mt-cap-dot-lift-a)) !important;
 }
 
 #unifiedToolbarContent > li:is(
@@ -10738,6 +10775,7 @@ menupopup menucaption {
   [item-id="new-event"], [item-id="new-task"]
 ):has(button:hover:active:not([disabled]))::after {
   box-shadow: var(--mt-btn-press-in) !important;
+  translate: none !important;
 }
 
 #unifiedToolbarContent > li[item-id="create-contact"]:has(button:hover:active:not([disabled]))::after {
@@ -11172,6 +11210,7 @@ menupopup menucaption {
   opacity: 1 !important;
   background-color: var(--mt-cap-hover) !important;
   box-shadow: var(--mt-btn-ring) !important;
+  translate: 0 calc(-1 * var(--mt-cap-dot-lift-a)) !important;
 }
 
 #chat-toolbar > :is(#button-add-buddy, #button-join-chat, #button-chat-accounts):not([disabled]):is(:hover:active, [open])::after,
@@ -11179,6 +11218,7 @@ menupopup menucaption {
   opacity: 1 !important;
   background-color: var(--mt-cap-press) !important;
   box-shadow: var(--mt-btn-press-in) !important;
+  translate: none !important;
 }
 
 #chat-toolbar > #chat-status-selector {
@@ -14389,6 +14429,15 @@ body.layout-vertical:has(#messagePane.collapsed-by-splitter) #threadPane {
   font: 600 calc(12.5px * var(--mt-font-scale, 1)) var(--mt-font, system-ui) !important;
 }
 
+/* Die Hinweise gehören zur gezeigten Mail: Thunderbird klappt beim Leeren der
+   Ansicht (Ordnerwechsel, keine Auswahl) nur seinen Mailkopf zu, die Hinweise
+   der vorigen Mail blieben stehen und erschienen bei der nächsten Auswahl im
+   ersten Bild, bis deren Kopf geladen war (gemessen: Verteiler-Hinweis der
+   vorigen Mail rund 360 ms lang). Mit zugeklapptem Kopf also auch sie weg */
+:is(#mcListBanner, #mcCodeBanner):has(~ #msgHeaderView[collapsed]) {
+  display: none !important;
+}
+
 #mcListBanner .mc-lb-icon {
   flex: none !important;
   width: 18px !important;
@@ -15521,12 +15570,14 @@ datepicker[mc-inline] > menulist {
   opacity: 1 !important;
   background-color: var(--mt-cap-hover) !important;
   box-shadow: var(--mt-btn-ring) !important;
+  translate: 0 calc(-1 * var(--mt-cap-dot-lift-a)) !important;
 }
 
 :root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton:not(#task-actions-markcompleted, [disabled]):is(:hover:active, [open])::after {
   opacity: 1 !important;
   background-color: var(--mt-cap-press) !important;
   box-shadow: var(--mt-btn-press-in) !important;
+  translate: none !important;
 }
 
 /* im geteilten Knopf „Complete“ Kreis bzw. schmales Oval nur unter der Hälfte
@@ -15547,12 +15598,13 @@ datepicker[mc-inline] > menulist {
 }
 
 :root[mc-tab="tasks"] #task-actions-toolbar > #task-actions-markcompleted:not([disabled]) > .toolbarbutton-menubutton-button:hover {
-  background: var(--mt-cap-dot) padding-box !important;
+  /* (ohne Schatten unter dem Kreis: nicht angehoben) */
+  background: radial-gradient(circle 16px at 50% 50%, var(--mt-cap-hover) 15.5px, transparent 16px) padding-box !important;
   box-shadow: inset 0 1px 0 var(--mt-btn-lite) !important;
 }
 
 :root[mc-tab="tasks"] #task-actions-toolbar > #task-actions-markcompleted:not([disabled]) > .toolbarbutton-menubutton-dropmarker:hover {
-  background: var(--mt-cap-dot-narrow) padding-box !important;
+  background: radial-gradient(14px 16px at 50% 50%, var(--mt-cap-hover) 13.5px, transparent 14px) padding-box !important;
   box-shadow: inset 0 1px 0 var(--mt-btn-lite) !important;
 }
 

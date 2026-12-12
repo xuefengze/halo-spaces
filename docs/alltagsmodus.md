@@ -29,7 +29,7 @@ der Plan-Tabelle der Umbau-Woche (`~/halo-berichte/2026-11-25-plan-tabelle.md` A
 | ab 06:00 | Nachtlauf | kein neuer Designer-Unteragent mehr; vor der Fertig-Datei auf alle laufenden Unteragenten warten | `tests/nachtlauf-auftrag.md` Schritte 2a und 7 (Umbau P2 K5) |
 | bis 06:30 | Nachtlauf | Schritt 5: weitere Einträge ohne Push (Fortsetzungen) | `tests/vorpruefung.zsh:59`; ENTSCHEIDUNGEN.md:36 (8.11.2026) |
 | 08:00 | Nachtlauf | keine Fortsetzung mehr | `tests/nachtlauf.sh:56` |
-| 08:30 | orga (Morgenbrief) | ein Bericht, eine Meldung aufs iPhone; Zeilen „verbraucht/Budget“ (Nacht, Tag, Rest) und „fertig, nicht in main: n Zweige“; neu: „Release der Nacht: x.y.z um hh:mm“ bzw. „keins, Grund“ und „Tag-Release heute: möglich / nein, Grund“ | `tests/morgenbrief.sh`, Budgets in `tests/budget.conf` (Umbau P2 K4); Fable 30.11.2026 (`~/halo-berichte/2026-11-30-release-entscheidung-fable.md` Abschnitt 4) |
+| 08:30 | orga (Morgenbrief) | nur bei Handlungsbedarf des Maintainers (Vorprüfung, Maintainer 7.12.2026 „Variante a“; überfällige Entscheidungen allein nur montags) ein Bericht, eine Meldung aufs iPhone, sonst nur die Protokollzeile „Vorprüfung: kein Brief: <Grund>“; Zeilen „verbraucht/Budget“ (Nacht, Tag, Rest) und „fertig, nicht in main: n Zweige“; neu: „Release der Nacht: x.y.z um hh:mm“ bzw. „keins, Grund“ und „Tag-Release heute: möglich / nein, Grund“ | `tests/morgenbrief.sh`, Budgets in `tests/budget.conf` (Umbau P2 K4); Fable 30.11.2026 (`~/halo-berichte/2026-11-30-release-entscheidung-fable.md` Abschnitt 4) |
 | 09:00 | Nachtlauf | claude hart beendet; Push-Sperre endet | `tests/nachtlauf.sh:58`; AGENTS.md „Push-Sperre“ |
 | 08:45 / 09:00 | Tagesroutine (engineer, Plan-Runde director) | LaunchAgent 08:45, wartet ohne Claude bis `START` 09:00 (Mo–So) | `tagesroutine.conf` `START`, `START_WOCHENENDE`; ENTSCHEIDUNGEN.md:505 (13.11.2026 „Start am Wochenende um 09:00“) |
 | 09:00–20:30 | Tagesroutine | je Runde verwaiste Test-Thunderbird beenden, dann `belegt_tag` (bis 60 Min.; in jeder 5-Min.-Warterunde mit Thunderbird mit Marionette bzw. belegtem Port als Grund erneut aufräumen); Ungespeichertes in `~/halo-spaces` hält nicht auf | `tests/tagesroutine.sh` (Umbau P2 K2, K3) |
@@ -53,7 +53,7 @@ der Plan-Tabelle der Umbau-Woche (`~/halo-berichte/2026-11-25-plan-tabelle.md` A
 | Tag | Zeit | Wer | Was | Fundstelle |
 |---|---|---|---|---|
 | Di | 01:00 | – | automatischer Wochenreset, Sollkurve beginnt neu | Maintainer 19.11.2026, 23.11.2026 (ENTSCHEIDUNGEN.md) |
-| Sa | 08:00 | inspector (`dokupruefung`, `wochenpruefung.sh --doku`) | Doku-Prüfung; vorher verwaiste Test-Thunderbird beenden, wartet auf den Nachtlauf bis 09:15, CI bis 10:00 | `tests/wochenpruefung.sh` |
+| Sa (werktags nur vorgezogen bei +150 Zeilen `AGENTS.md`/`ENTSCHEIDUNGEN.md`: Start durch die Tagesroutine in ihrer ersten Runde, im Hintergrund, director 10.12.2026) | 08:00 | inspector (`dokupruefung`, `wochenpruefung.sh --doku`, Dienst nur samstags) | Doku-Prüfung; vorher verwaiste Test-Thunderbird beenden, wartet auf den Nachtlauf bis 09:15, CI bis 10:00 | `tests/wochenpruefung.sh` |
 | Sa | 22:15 | designer (`rundgang`) | Design-Rundgang; Start spätestens 23:30, Ende im Skript spätestens So 00:30 (vorher 01:15); vorher und in jeder Warterunde mit Thunderbird als Grund verwaiste Test-Thunderbird beenden. Sammelfrage S3 Punkt 6 (25.11.2026): Rundgang endet spätestens 00:30, der Kaltstart 00:45 bleibt; im Skript umgesetzt am 27.11.2026 (`HART`, Plan Z6) | `tests/rundgang-woche.sh` |
 | So | 08:00 | inspector (`wochenpruefung`) | Wochenprüfung; vorher verwaiste Test-Thunderbird beenden, wartet wie die Doku-Prüfung | `tests/wochenpruefung.sh` |
 | Sa, So | 09:00 | Tagesroutine | wartet, solange Doku- bzw. Wochenprüfung läuft (`belegt_tag`) | Maintainer 19.11.2026 („7. lieber am morgen machen. ja die tagesroutine läuft wochenende gleich wie werktags“) |
@@ -78,7 +78,7 @@ Tagesroutine nach der Sollkurve: Abschnitt „Modellwahl nach Sollkurve“ unten
 | Stelle bzw. Sitzung | Modell | Stärke | Hinweis |
 |---|---|---|---|
 | director (Plan-Schritt, Urteile; Sitzung ab Fr 27.11.) | Opus | medium | Fable nur als Schiedsrichter nach der Einspruchsregel |
-| designer (Unteragent und Sitzung) | Opus, nie darunter (Maintainer 14.11.2026) | high | liegt die Modellstufe des Tages unter Opus, wird der Eintrag nicht beauftragt, statt kleiner zu gestalten |
+| designer (Unteragent und Sitzung) | Opus, nie darunter (Maintainer 14.11.2026) | high | liegt die Modellstufe des Tages unter Opus, wird der Eintrag nicht beauftragt, statt kleiner zu gestalten. Zusatz (Maintainer 11.12.2026): Ein Design-Eintrag mit festgelegtem Soll, dessen Aufwandszeile „Modell: Sonnet“ nennt, darf im Sparmodus mit Sonnet umgesetzt werden; die Abnahme macht der designer mit Opus |
 | engineer (kein Dauerdienst) | Opus für Code, Fehlersuche, Tests; Sonnet für Kleines mit benannter Ursache und im Sparmodus (Maintainer 8.12.2026, vorher Haiku) | Standard | Aufstieg nach „Rot bleibt rot“ |
 | orga (Sitzung ab Sa 28.11.) | Sonnet | medium | Umbauvorschläge und Regeländerungen an einen Opus-Unteragenten |
 | inspector (Sitzung eingerichtet am 30.11.2026) | Opus | Sitzung medium | Revision nie schwächer als die Geprüften |
@@ -88,10 +88,10 @@ Tagesroutine nach der Sollkurve: Abschnitt „Modellwahl nach Sollkurve“ unten
 | Nachtlauf | Opus; Fable nur nach „Rot bleibt rot“ | Standard | |
 | Tagesroutine | nach Sollkurve | Standard | Abschnitt „Modellwahl nach Sollkurve“ |
 | Wochenprüfung | Opus | Standard | `tests/wochenpruefung.sh` (Entscheidung vom 9.11.2026) |
-| Doku-Prüfung | Teil Sonnet, Vollprüfung Opus | Teil low, Vollprüfung medium | `tests/wochenpruefung.sh` |
+| Doku-Prüfung | Fable (Teil- und Vollprüfung) | Standard | `tests/wochenpruefung.sh` (Maintainer 9.12.2026) |
 | Abnahme und Aufräumen nach dem Release | Opus, nie darunter | Standard | |
 | Rundgang, Bilder-Eingang | Sonnet | low | gestaltet nicht; Umsetzung durch den designer |
-| Morgenbrief, Leitstand, CI-Wächter, GitHub-Wächter | kein Modell | – | Zustellung (`push()`) und Kontingent lesen mit Haiku |
+| Morgenbrief, Leitstand, CI-Wächter, GitHub-Wächter | kein Modell | – | Zustellung (`push()`, nur an Tagen mit Brief) und Kontingent lesen mit Haiku (Morgenbrief: nur, wenn `kontingent.json` älter als 25 Min.) |
 
 ## Wochenbudget und Endspurt (Maintainer 8.12.2026)
 
@@ -108,6 +108,27 @@ Punkte = Prozentpunkte des Wochenkontingents. Maschinenlesbare Kopie für den Mo
 
 Gemessen wird je Sitzung und Tag im Leitstand (orga). Nach einer Woche stellt der director die Zahlen nach (Punkt 1;
 Ausnahme von „Regeln ändern“ auf seiner Karte, nur diese Zahlen, Wortlaut der neuen Zahlen in `ENTSCHEIDUNGEN.md`).
+
+**Messung und Sperre der Sitzungen (gebaut 10.12.2026, Sperre im Trockenlauf).** Der Leitstand (`tests/leitstand-status.zsh`,
+alle 5 Minuten) ruft `tests/token-bilanz.py --tag` auf: Wochenstand aus `kontingent.json` als Probe in
+`~/halo-nacht/leitstand/kontingent-proben.tsv` (8 Tage), Ergebnis `~/halo-nacht/budget-sperre.json` und Feld `verbrauch` in
+`status.json` (Tokens und Punkte je Sitzung, Sitzungen von Hand zusammen, gesperrt ja/nein; nur Zahlen und Sitzungsnamen).
+Deutung (kein Wortlaut, Frage an den director offen): Punkte des Tages = Anstieg der Woche vom letzten Stand vor Mitternacht
+(höchstens 2 h alt) bis jetzt, bei einem Reset zählt der neue Stand; verteilt nach dem Anteil an allen Tokens des Tages auf
+neon (Unteragenten bei ihrer Hauptsitzung), wie die Umrechnung im Fable-Bericht 8.12.2026. Von Hand: neon, neon-board,
+director, designer, orga, inspector, comms und „sonstige“; Nachtlauf, Tagesroutine, Prüfungen, Rundgang, GitHub-Routine,
+Push, Wecker und Worker nicht. Tag = Kalenderdatum (Wiener Zeit), die Sperre endet um 00:00. Gesperrt, sobald die Sitzungen von
+Hand zusammen über dem Tagesanteil (`ALLTAG_SITZUNGEN` / 7 aus `tests/budget.conf`) liegen („über 5“, genau 5,0 sperrt nicht;
+director 10.12.2026); je Sitzung getrennt die Sitzung selbst (`eigen`) und ihre beauftragten Agenten (`unteragenten`), für
+neon zusätzlich oben im Feld `neon`; die Punkte heißen in JSON, Mitschrift und Leitstand ausdrücklich Schätzung
+(`punkte_methode`), die Mitschrift schreibt je Stunde eine Zeile „Stand …“; nicht messbar (weniger als zwei
+Proben am Tag) heißt nicht gesperrt. Durchsetzung: `tests/budget-sperre-hook.sh` (PreToolUse für Agent/Task, SendMessage und
+send_message: Exitcode 2; UserPromptSubmit: Hinweis „nur dem Maintainer antworten“); Läufe mit `HALO_LAUF` nie. Schalter
+`~/halo-nacht/budget-sperre.txt` (erstes Wort `scharf`), sonst Trockenlauf: nichts gesperrt, Mitschrift „TROCKEN würde sperren …“
+in `~/halo-nacht/budget-sperre.log`, dort auch je Tag eine Zeile beim ersten Verbrauch. Scharf nur mit Satz des Maintainers;
+dazu gehören die Kopie `~/.config/halo-spaces/leitstand-status.zsh` und der Eintrag des Hooks in die Einstellungen der
+Sitzungen von Hand. Das Leeren gesperrter Sitzungen ist nicht gebaut (`tests/sitzungen-leeren.sh` ist selbst noch nicht
+scharf). Logik-Prüfungen: `python3 tests/budget_sperre_test.py`, `zsh tests/leitstand_status_test.zsh`.
 
 **Endspurt (Punkt 3).** Jede Woche gilt: Ziel sind 99 % am Dienstag um 00:00. Satz zu h aus
 `~/halo-berichte/2026-12-08-fable-mehr-fixes.md`, wörtlich: „Jede Woche gilt: Ziel ist 99 % des Wochenkontingents am
@@ -126,14 +147,23 @@ Probetagen 12:00 bis Ende Tag-Release, Sa ab 20:30 wegen des Design-Rundgangs); 
 
 **Stand des Baus (8.12.2026).** Gebaut: Sperrfenster und Wegfall der 240 Minuten (`tests/lauf-hilfen.zsh`,
 `tests/sparmodus-arbeit.zsh`, Prüfungen `tests/wecker_test.zsh`, `tests/sparmodus_arbeit_test.zsh`); montags Reserve 1
-im Sparmodus der Tagesroutine und Standard `SPAR_MODELL` sonnet, `SPAR_MAX_EINTRAEGE_TAG` 5 (`tests/tagesroutine.sh`,
+im Sparmodus der Tagesroutine und Standard `SPAR_MODELL` sonnet, `SPAR_MAX_EINTRAEGE_TAG` 5 (seit 11.12.2026 entfallen, nur noch die Kostenprüfung; `tests/tagesroutine.sh`,
 Prüfung `tests/tagesroutine_test.zsh`; wirkt auf neon erst, wenn `~/.config/halo-spaces/tagesroutine.conf` dort nicht
-mehr haiku bzw. 1 setzt); Anteile in `tests/budget.conf` und Morgenbrief-Zeile. Noch nicht gebaut (bis dahin gilt die
-Regel für die Sitzungen und Läufe selbst): Messung je Sitzung und Tag im Leitstand und die Sperre der Sitzungen bei
-verbrauchtem Anteil; Vorschau ab So 18:00, Endspurt am Montag mit mehreren Agenten und Stopp bei 98/99 %; Aufruf der
-Sparmodus-Arbeit außerhalb der Tagesroutine (nachts und 22:00 bis 00:40); Wiederholung flackernder Prüfungen auf dem Mac
-und in der Windows-VM, volle Läufe aller offenen Prüfzweige und scharfe Bildrundgänge; Sparmodus der Tagesroutine auch
-mehr als `SPAR_MAX` über dem Soll (das Skript wartet dort noch).
+mehr haiku bzw. 1 setzt); Anteile in `tests/budget.conf` und Morgenbrief-Zeile. Messung je Sitzung und Tag und Sperre (Trockenlauf) seit 10.12.2026, siehe oben. Noch nicht gebaut (bis dahin gilt
+die Regel für die Sitzungen und Läufe selbst): scharfe Sperre und Leeren gesperrter Sitzungen; Vorschau ab So 18:00, Endspurt am Montag mit mehreren Agenten und Stopp bei 98/99 %; Sparmodus der Tagesroutine auch
+mehr als `SPAR_MAX` über dem Soll (das Skript wartet dort noch); Messung (Ladezeit je Kachel und Mail-Öffnen, Bilder mit
+alten Symbolen) und Bildaufträge D2 (beide nur Trockenlauf).
+
+**Stand des Baus (11.12.2026, Zweig `pruef/spar-arbeit-rest`, Termin „Sparmodus-Arbeit in den Lücken“).** Gebaut: Aufruf
+außerhalb der Tagesroutine (`tests/sparmodus-luecke.zsh`, Schleife ab Ende Nachtlauf bis 09:00 und ab Ende Tagesroutine bis
+00:40, nur bei aktivem Sparmodus laut `kontingent.json`); voller Lauf am aktuellen main und an allen offenen Prüfzweigen;
+Wiederholung flackernder Prüfungen auch auf Mac und Windows-VM (`ziel=mac-windows`); Vergleichsbilder des letzten
+Release (`~/halo-nacht/vergleich-<Version>/`) und Bildvergleich jedes Rundgangs (`tests/bildvergleich.py`, gewollte
+Änderungen in `seit-release-geaendert.txt` im Vergleichsordner und zusätzlich in der Datei des designers
+`/Users/neosky.cat/halo-designer/seit-release-geaendert.txt`, Muster mit `*` erlaubt, Ort per `HALO_SEIT_RELEASE_DESIGNER`); Ergebnisdatei `~/halo-nacht/<datum>-sparmodus-ergebnisse.md` und kurze Liste
+im Morgenbrief, keine Board-Einträge; feste Grenze der Ursachensuche der Sparmodus-Runde im Code
+(`tests/spar-ursache-wache.zsh`, `SPAR_URSACHE_MIN` 20). Prüfungen: `tests/sparmodus_arbeit_test.zsh`,
+`tests/sparmodus_luecke_test.zsh`, `tests/spar_ursache_test.zsh`, `tests/morgenbrief_test.zsh`.
 
 ## Tagesroutine (`tests/tagesroutine.sh`, Kopie in `~/.config/halo-spaces/`)
 
@@ -145,7 +175,7 @@ mehr als `SPAR_MAX` über dem Soll (das Skript wartet dort noch).
 | Commits je Tag | `MAX_COMMITS_TAG`: 40 (Maintainer 17.11.2026: „40 commits“; Skript-Standard angeglichen) | `tests/tagesroutine.sh` (`MAX_COMMITS_TAG`); ENTSCHEIDUNGEN.md 17.11.2026 („1. 40 commits“) |
 | Push | nie nach `main`; nur `pruef/tagesroutine-<datum>` (Linux, statisch); Ausnahme Release unter Tage | `docs/testrechner.md` „Tagesroutine“; ENTSCHEIDUNGEN.md ab :612 (15.11.2026) |
 | Commits | nur in der Arbeitskopie `~/halo-tagesroutine` auf `pruef/tagesroutine-<datum>` (von `origin/main`), nie auf `main`; nach `main` über Zwischen-Release (Volldampf) oder Nachtlauf Schritt 0 b (`git merge`) | `tests/tagesroutine.sh` (`arbeitskopie_bereit`); ENTSCHEIDUNGEN.md „18.11.2026 – Tagesroutine committet auf ihren Prüfzweig“ |
-| belegt | wartet bis `BELEGT_WARTEN` 60 Min. (CI, Testlauf, Release, andere Sitzung); Ungespeichertes in `~/halo-spaces` zählt nicht (`BELEGT_OHNE_REPO`, Umbau P2 K3) | `tests/tagesroutine.sh:84`; `tests/lauf-hilfen.zsh:478` |
+| belegt | wartet bis `BELEGT_WARTEN` 60 Min. (CI, Testlauf, Release, andere Sitzung; **ab 9.12.2026** hält eine Sitzung, die nur im Repo arbeitet, Tagesroutine und Leeren der Sitzungen nicht mehr auf, hart gesperrt bleibt nur ein belegter Mac mini; Nachtlauf, Tag-Release, Release unter Tage, Rundgang, Doku- und Wochenprüfung bleiben bei Sitzung im Repo gesperrt; Umbau nach `~/halo-berichte/2026-12-09-fable-tagesroutine-mac-belegt.md`, Stufe 1 gebaut 10.12.2026: `mac_belegt` und Schalter `BELEGT_OHNE_SITZUNG` in `tests/lauf-hilfen.zsh`, Frei-Prüfung `tests/mac-frei.zsh` vor jedem eigenen Testlauf, Sparmodus-Arbeit auch zu Beginn jeder Belegt-Wartezeit; wirkt erst mit den Kopien in `~/.config/halo-spaces/`; Prüfung `zsh tests/mac_frei_test.zsh`); Ungespeichertes in `~/halo-spaces` zählt nicht (`BELEGT_OHNE_REPO`, Umbau P2 K3) | `tests/tagesroutine.sh:84`; `tests/lauf-hilfen.zsh:478` |
 | Pausen | nur `~/halo-nacht/pausen.txt` mit Ablaufzeit | `tests/lauf-hilfen.zsh:95, 138` |
 
 ### Modellwahl nach Sollkurve (Soll = Stunden seit Di 00:00 UTC / 168 · 100 %)
@@ -170,7 +200,7 @@ Auch nach einem freien Reset in derselben Woche (Anker `~/halo-nacht/wochenanker
 | Rate | (100 − Woche − `RESERVE_NACHT` 15) / Stunden bis Reset; montags Reserve 1 (Ziel 99 %, Endspurt oben) | `tests/tagesroutine.sh` (ENTSCHEID_PY); Maintainer 12.11.2026 und 8.12.2026 Punkt 3 |
 | Angespart | Rate · Stunden seit `START` − heute verbraucht | `tests/tagesroutine.sh:252` |
 | Kosten je Eintrag | Mittel aus ≥ 3 Messungen, sonst `SPAR_KOSTEN_JE_EINTRAG` 1.0 | `tests/tagesroutine.sh:253–254` |
-| Höchstens | 5 Einträge je Tag (`SPAR_MAX_EINTRAEGE_TAG`), nur vom director vorsortierte kleine App-Einträge (Board-Zeilen in `~/halo-nacht/vorrang.txt`), Ursache benannt, eine Datei, vorhandene Prüfung, kein Design; mit dem Release der Nacht hinaus | `tests/tagesroutine.sh`, `tests/tagesroutine-auftrag.md` „Sparmodus-Runde“; Maintainer 8.12.2026 Punkt 4 |
+| Höchstens | so viele Einträge, wie die Kostenprüfung (Zeilen oben: angespart ≥ Kosten) zulässt, keine feste Tagesgrenze (Maintainer 11.12.2026; vorher 5 je Tag), nur vom director vorsortierte kleine App-Einträge (Board-Zeilen in `~/halo-nacht/vorrang.txt`), danach automatisch Einträge mit „Aufwand: <n> · Modell: Sonnet“, n ≤ `SPAR_MAX_AUFWAND` (Start 4, `tests/spar-aufwand.zsh`; Fehlschlag: Aufwand + 2, nie wieder automatisch), Ursache sucht Sonnet selbst (nach 20 Min. ohne Befund Abbruch mit Notiz am Eintrag; Maintainer 8.12.2026), eine Datei, vorhandene Prüfung, kein Design; mit dem Release der Nacht hinaus | `tests/tagesroutine.sh`, `tests/tagesroutine-auftrag.md` „Sparmodus-Runde“; Maintainer 8.12.2026 Punkt 4 |
 | Modell | `SPAR_MODELL` sonnet (bis 8.12.2026 haiku), nie Opus/Fable | `tests/tagesroutine.sh` (Standard); `tagesroutine.conf` auf neon muss angeglichen werden |
 | Warten | stündlich neu entscheiden, solange vor `LETZTER_BEGINN` 20:30 | `tests/tagesroutine.sh:270`; ENTSCHEIDUNGEN.md:482 |
 | Rest ≤ Reserve | nichts Neues bis zum Reset | `tests/tagesroutine.sh:263` |
@@ -196,7 +226,7 @@ Auch nach einem freien Reset in derselben Woche (Anker `~/halo-nacht/wochenanker
 | Wer pusht nach `main`? | Nachtlauf (nach 01:30), von Hand gestartete Sitzungen außerhalb der Sperren, Release unter Tage, Übernahme-Wächter (09:15–11:30 und nach dem Tag-Release bis 21:30) | AGENTS.md; `tests/release-unter-tage.sh` |
 | Wer wartet? | Tagesroutine wartet auf `lauf.lock` des Nachtlaufs und auf CI/Testläufe (`belegt_tag`) | `tests/tagesroutine.sh`; `docs/testrechner.md` |
 | Schutz 01:30 | ab 00:00 kein Code-Push, kein Testlauf über 01:30, Tagesroutine endet 22:00 | AGENTS.md „Den Nachtlauf nicht behindern“ |
-| Zwei Claude-Läufe zugleich? | nie im selben Repo; Tagesroutine beginnt erst nach dem Nachtlauf | `docs/testrechner.md` „Beginn der Tagesroutine“ |
+| Zwei Claude-Läufe zugleich? | nie im selben Arbeitsordner; Tagesroutine beginnt erst nach dem Nachtlauf; seit 10.12.2026 arbeitet sie neben einer Sitzung in `~/halo-spaces` (eigene Arbeitskopie), vor jedem eigenen Testlauf mit Frei-Prüfung `tests/mac-frei.zsh` (Maintainer 9.12.2026) | `docs/testrechner.md` „Beginn der Tagesroutine“ |
 | Wächter, Worker | Auslastungs- und Zwischen-Release-Wächter und Worker laufen im Alltag **nicht** (beenden sich ohne aktive Zeile). Der Übernahme-Wächter läuft (Tempo-Regel 3). Ein zweiter Arbeiter frühestens ab 10.12.2026 und nur nach den Bedingungen im Bericht `2026-11-30-release-entscheidung-fable.md` | `tests/auslastung-schleife.zsh:115`; `tests/zwischen-schleife.zsh` |
 
 ## Abweichungen und Fragen

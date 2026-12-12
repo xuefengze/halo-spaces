@@ -34,6 +34,13 @@ export HALO_LAUF=morgenbrief
 # Meldung: erste Zeile „Du musst heute: …“ oder „Nichts nötig“, danach höchstens 2 Zeilen und der Hinweis auf /bericht.
 # [handeln], wenn der Maintainer etwas tun muss, sonst [info]. push() macht aus Zeilenumbrüchen
 # Leerzeichen; die Zeilen werden darum mit „ / “ verbunden, der Bericht behält sie einzeln.
+# Vorprüfung (Maintainer 7.12.2026 „Variante a“, ENTSCHEIDUNGEN.md): Bericht und Meldung nur, wenn der Maintainer etwas
+# entscheiden oder tun muss (a offene Frage, b Eil-Release oder rote Prüfung nur für ihn, c Meldung „handeln“,
+# d Anmeldung läuft ab oder Klasse-C-Satz wartet, e Berechtigung neu freigeben); sonst nur die Protokollzeile
+# „Vorprüfung: kein Brief: <Grund>“. Gestörte Vorprüfung: Brief wie bisher, Fehler nur an neon (an_neon).
+#   Überfällige Entscheidungen allein: nur montags (Maintainer 8.12.2026 „ja“).
+#   Proben: HALO_MB_ANMELDUNG=<ISO-Zeit>|keine|ABGEMELDET (statt claude auth status), HALO_MB_ANMELDUNG_H (Vorlauf, 72),
+#   HALO_MB_WERKZEUG (werkzeug-stand.tsv), HALO_ROT_ZAEHLER (rot-zaehler.txt), HALO_TERMINE (termine.txt)
 # Zum Proben (auch ohne --trocken): HALO_JETZT=<ISO-Zeit mit Zone>; HALO_MB_BERICHTE, HALO_MB_NACHT
 # (Ordner), HALO_MB_HANDELN (handeln.log zum Lesen), HALO_PAUSEN_DATEI, HALO_TERMINE; HALO_KONTINGENT_WOCHE /
 # HALO_KONTINGENT_5H (Prozent); HALO_MB_RELEASES und HALO_MB_CI (JSON-Dateien wie `gh release list
@@ -142,6 +149,7 @@ for z in open(sys.argv[1], encoding="utf-8", errors="replace"):
         print(t[2] + "\t" + t[3])
 ' $HANDELN_LESEN)
 fi
+VP_HLOG=$#HANDELN   # Vorprüfung: Zahl der Zeilen aus handeln.log (Grund c)
 
 # --- 2. Notfall-Pause aktiv? ---
 if g=$(HALO_JETZT=$T[JETZT] HALO_PAUSEN_DATEI=$PAUSEN pause_aktiv nachtlauf 2>/dev/null) && [[ $g == *NOTFALL* ]]; then
@@ -334,7 +342,17 @@ esac
 KW= K5=
 if [[ -n $HALO_KONTINGENT_WOCHE ]]; then KW=$HALO_KONTINGENT_WOCHE K5=${HALO_KONTINGENT_5H:-?}
 elif [[ -z $TROCKEN ]]; then
-  z=$(zsh $KONT_SKRIPT 2>/dev/null)
+  # ohne Claude, wenn der Leitstand das Kontingent frisch gelesen hat (kontingent.json höchstens 25 Min. alt; er erneuert sie
+  # ab 15 Min. Alter, Takt 5 Min.; Vorprüfung „kein Bedarf = kein Claude-Aufruf“, orga 8.12.2026); sonst wie bisher
+  # tests/kontingent.sh (kurzer Haiku-Aufruf)
+  z=$(MB_JETZT=$T[JETZT] python3 -X utf8 -I -c '
+import os, sys, json, datetime as dt
+d = json.load(open(sys.argv[1], encoding="utf-8", errors="replace")); w = d["info"].get("unifiedWindows", {})
+alter = dt.datetime.fromisoformat(os.environ["MB_JETZT"]) - dt.datetime.strptime(d["stand"], "%Y-%m-%dT%H:%M:%S%z")
+if not dt.timedelta(0) <= alter <= dt.timedelta(minutes=25): sys.exit(1)
+print("Woche %d %% (kontingent.json), 5 Stunden %d %%" % (round(100 * w["seven_day"]["utilization"]),
+      round(100 * w.get("five_hour", {}).get("utilization", 0))))
+' ${HALO_KONTINGENT_JSON:-$HOME/halo-nacht/kontingent.json} 2>/dev/null) || z=$(zsh $KONT_SKRIPT 2>/dev/null)
   [[ $z == (#b)Woche\ ([0-9]##)\ %*5\ Stunden\ ([0-9]##)\ %* ]] && KW=$match[1] K5=$match[2]
   # freien Reset erkennen (kein zusätzlicher Haiku-Aufruf; Anker für Volldampf-Pause, das Soll ändert er nicht)
   [[ -n $KW ]] && wochen_reset_erkennen $KW >/dev/null
@@ -563,6 +581,92 @@ for z in zeilen:
   fi
 fi
 
+# --- 8b. Vorprüfung, Teil 1 (Maintainer 7.12.2026 „Variante a“): Gründe, die bisher keine eigene Zeile hatten. Ohne Modell,
+# ohne Netz; nach 8a, damit die Board-Prüfung sie nicht anfasst. Fehler: VP_FEHLER (Brief zur Sicherheit, Meldung nur an neon)
+typeset -a VP_FEHLER VP_HINWEIS
+zmodload -F zsh/datetime b:strftime
+VP_JETZT_S=; strftime -r -s VP_JETZT_S '%Y-%m-%dT%H:%M' ${T[JETZT][1,16]} 2>/dev/null
+# Fenster der Gründe b und e ist T[SEIT] (voriger Werktag 08:30, Sa/So gestern 08:30), nicht der Zeitpunkt des letzten
+# tatsächlich gesendeten Briefs: ein Ereignis zwischen Fr 08:30 und Sa 08:30 löst Sa und Mo je einen Brief aus (bekannte
+# Doppelung, harmlos; docs/testrechner.md „Morgenbrief“).
+# (b) rote Prüfung, die nur der Maintainer lösen kann: Schlüssel mit neuem Eintrag seit T[SEIT] und rot_stufe
+# „Maintainer“ (ab 4 Einträgen in 14 Tagen, AGENTS.md „Rot bleibt rot“, docs/release.md)
+ROT_DATEI=${HALO_ROT_ZAEHLER:-$NACHT/rot-zaehler.txt}
+if [[ -r $ROT_DATEI && -n $VP_JETZT_S ]]; then
+  for k in ${(u)${(f)"$(awk -F'\t' -v s="${T[SEIT][1,10]} ${T[SEIT][12,16]}" -v j="${T[JETZT][1,10]} ${T[JETZT][12,16]}" \
+      '{ z = substr($1, 1, 16); if (z > s && z <= j && $2 != "") print $2 }' $ROT_DATEI 2>/dev/null)"}}; do
+    rn=$(HALO_ROT_ZAEHLER=$ROT_DATEI HALO_ROT_JETZT=$VP_JETZT_S rot_anzahl $k 2>/dev/null)
+    [[ $rn == <-> ]] || { VP_FEHLER+=("rot-zaehler.txt: Zahl für $(kurz $k 40) nicht lesbar"); continue }
+    if [[ $(rot_wort $rn) == Maintainer ]]; then
+      HANDELN+=("Rot: dieselbe Prüfung ist in 14 Tagen $rn Mal rot geworden ($k) – laut Regel entscheidest jetzt du, wie es weitergeht")
+      HANDELN_NEU+=(rot-maintainer)
+    fi
+  done
+fi
+# (d) Anmeldung von Claude Code: loginExpiresAt aus „claude auth status“ (lokal, ohne Netz; nur dieses Feld wird gelesen)
+VP_ANM=
+if [[ -n $HALO_MB_ANMELDUNG ]]; then VP_ANM=${HALO_MB_ANMELDUNG:#keine}
+elif [[ -z $TROCKEN ]]; then
+  VP_ANM=$(timeout 20 claude auth status 2>/dev/null | python3 -X utf8 -I -c '
+import sys, json
+d = json.load(sys.stdin)
+print("ABGEMELDET" if d.get("loggedIn") is False else (d.get("loginExpiresAt") or ""))' 2>/dev/null) \
+    || { VP_ANM=; VP_FEHLER+=("Anmeldung: claude auth status nicht lesbar") }
+else VP_HINWEIS+=("Anmeldung nicht geprüft (trocken)")
+fi
+if [[ $VP_ANM == ABGEMELDET ]]; then
+  HANDELN+=("Anmeldung: Claude Code ist nicht angemeldet – bitte neu anmelden, sonst laufen Nacht und Tag nicht")
+  HANDELN_NEU+=(anmeldung)
+elif [[ -n $VP_ANM ]]; then
+  ar=$(MB_ANM=$VP_ANM MB_JETZT=$T[JETZT] python3 -X utf8 -I -c '
+import os, datetime as dt
+from zoneinfo import ZoneInfo
+a = dt.datetime.fromisoformat(os.environ["MB_ANM"].replace("Z", "+00:00")); j = dt.datetime.fromisoformat(os.environ["MB_JETZT"])
+print("%d\t%s" % ((a - j).total_seconds() // 3600, a.astimezone(ZoneInfo("Europe/Vienna")).strftime("%d.%m. um %H:%M")))' 2>/dev/null)
+  if [[ ${ar%%$'\t'*} == (-|)<-> ]]; then
+    if (( ${ar%%$'\t'*} <= ${HALO_MB_ANMELDUNG_H:-72} )); then
+      HANDELN+=("Anmeldung: Die Anmeldung von Claude Code endet am ${ar#*$'\t'} – bitte vorher erneuern")
+      HANDELN_NEU+=(anmeldung)
+    else VP_HINWEIS+=("Anmeldung bis ${ar#*$'\t'}")
+    fi
+  else VP_FEHLER+=("Anmeldung: Ablaufzeit nicht lesbar ($(kurz $VP_ANM 40))")
+  fi
+fi
+# (d) wartender Klasse-C-Satz: offene Zeile in termine.txt mit wer „maintainer“, fällig bis jetzt (director 8.12.2026: der
+# director lässt sie über neon eintragen, neon hakt nach dem Satz ab)
+for z in ${(f)"$(HALO_TERMINE=${HALO_TERMINE:-$NACHT/termine.txt} termine_offen 2000-01-01T00:00+00:00 $T[JETZT] 2>/dev/null \
+    | grep -i '^[0-9.]* [0-9:]* maintainer: ')"}; do
+  HANDELN+=("Satz: Dein Satz wird gebraucht (Klasse C): $(kurz ${z#*: } 160)")
+  HANDELN_NEU+=(klasse-c)
+done
+# (e) Berechtigung neu freigeben: Zeilen „Berechtigung neu freigeben: …“ in werkzeug-stand.tsv seit T[SEIT] (voriger Werktag 08:30)
+# (Zeit im ersten Feld; Zeile ohne lesbare Zeit zählt zur Sicherheit, Hinweis an neon). Datei fehlt: ruhig, kein Grund.
+WZ=${HALO_MB_WERKZEUG:-$NACHT/werkzeug-stand.tsv}
+if [[ ! -e $WZ ]]; then VP_HINWEIS+=("Werkzeug-Stand fehlt, nicht geprüft")
+elif [[ ! -r $WZ ]]; then VP_FEHLER+=("werkzeug-stand.tsv nicht lesbar")
+elif wz=$(SEIT=$T[SEIT] JETZT=$T[JETZT] python3 -X utf8 -I -c '
+import os, re, sys, datetime as dt
+from zoneinfo import ZoneInfo
+W = ZoneInfo("Europe/Vienna")
+seit = dt.datetime.fromisoformat(os.environ["SEIT"]); jetzt = dt.datetime.fromisoformat(os.environ["JETZT"])
+for z in open(sys.argv[1], encoding="utf-8", errors="replace"):
+    m = re.search(r"Berechtigung neu freigeben: [^\t\n]+", z)
+    if not m: continue
+    try:
+        ts = dt.datetime.fromisoformat(z.split("\t", 1)[0].strip().replace(" ", "T"))
+        if ts.tzinfo is None: ts = ts.replace(tzinfo=W)
+    except ValueError:
+        print("?\t" + m.group(0)); continue
+    if seit < ts <= jetzt: print("+\t" + m.group(0))
+' $WZ 2>/dev/null); then
+  for z in ${(f)wz}; do
+    HANDELN+=("Werkzeug: ${z#*$'\t'}"); HANDELN_NEU+=(werkzeug)
+    [[ $z == '?'* ]] && VP_FEHLER+=("werkzeug-stand.tsv: Zeile ohne lesbare Zeit, zählt trotzdem: $(kurz ${z#*$'\t'} 80)")
+  done
+  (( $#wz )) || VP_HINWEIS+=("Werkzeug-Stand ohne neue Freigabe")
+else VP_FEHLER+=("werkzeug-stand.tsv: Prüfung gescheitert")
+fi
+
 # --- Bericht und Meldung (BERICHT_PY: Kurzfassung, <details>-Blöcke, Meldungszeilen) ---
 BERICHT_PY='
 import os, re, sys, json, datetime as dt
@@ -787,6 +891,10 @@ else:
     kf.append("- **Heute von dir:** nichts nötig.")
 kf.append("- **Tagesroutine heute (Vorschau, unverbindlich):** " + heute)
 kf.append("- **Kontingent:** " + kont)
+# Sparmodus-Arbeit (Termin „Sparmodus-Arbeit in den Lücken“, director 8.12.2026): kurze Liste aus dem Abschnitt „Kurz“ der
+# Ergebnisdateien von gestern und heute; keine Board-Einträge, der director entscheidet
+sp = zeilen("MB_SPAR")
+if sp: kf.append("- **Sparmodus-Arbeit (ohne Claude):** " + "; ".join(sp[:5]) + " (Details unten)")
 B_ = ["# Bericht %s (%s)" % (t, WT), "", "## Kurzfassung", ""] + kf + ["", "## Details", ""]
 def block(titel, inhalt):
     if not inhalt.strip(): return
@@ -814,6 +922,9 @@ v += ["", "Reihenfolge nach den Regeln (schwer zuerst; Bugs, Features, Reihen; B
 if items is None: v.append("- " + hinweis_board)
 else: v += ["%d. %s (%s)" % (i + 1, x[1], x[2]) for i, x in enumerate(liste[:30])] + (["", "… und %d weitere." % (len(liste) - 30)] if len(liste) > 30 else [])
 block("Vorschau Tagesroutine: offene Einträge in Regel-Reihenfolge", "\n".join(v))
+if sp or zeilen("MB_SPAR_DATEIEN"):
+    block("Sparmodus-Arbeit: Ergebnisse (ohne Claude, keine Board-Einträge)", "\n".join(["- " + z for z in sp] or ["- nichts Auffälliges"])
+          + "\n\nGesammelt (Bilder vorher und nachher je Abweichung): " + ", ".join(zeilen("MB_SPAR_DATEIEN")))
 if ueber_e:
     block("Überfällig: Entscheidungen über 7 Tage offen", "\n".join("- %s – %d Tage – %s" % (t, n, f) for n, t, f in ueber_e))
 entf = zeilen("MB_ENTFALLEN") + UE_ENTF
@@ -832,15 +943,113 @@ print("Bericht in der Sitzung neon mit /bericht öffnen")
 ART=info; (( $#HANDELN )) && ART=handeln
 AUSGABE=$BERICHTE/$HEUTE-bericht.md
 [[ -n $TROCKEN ]] && AUSGABE=${HALO_MB_AUSGABE:-}
-ZEILEN=(${(f)"$(MB_HEUTE=$HEUTE MB_NB=$NB MB_NACHT_ZUSTAND=$NACHT_ZUSTAND MB_HANDELN=${(F)HANDELN} MB_RF_ZEILE=$RF_ZEILE \
+# Sparmodus-Arbeit: Abschnitt „## Kurz“ der Ergebnisdateien von gestern und heute (tests/sparmodus-ergebnisse.zsh)
+typeset -a SPAR_KURZ SPAR_DATEIEN
+for f in $NACHT/$(date -j -v-1d -f %F $HEUTE +%F 2>/dev/null)-sparmodus-ergebnisse.md(N) $NACHT/$HEUTE-sparmodus-ergebnisse.md(N); do
+  SPAR_DATEIEN+=(${f/#$HOME/~})
+  SPAR_KURZ+=(${(f)"$(awk '/^## Kurz/{k=1;next} /^## /{k=0} k && /^- / && !/^- nichts Auffälliges/ {sub(/^- /,""); print}' $f)"})
+done
+ZEILEN=(${(f)"$(MB_SPAR=${(F)SPAR_KURZ} MB_SPAR_DATEIEN=${(F)SPAR_DATEIEN} MB_HEUTE=$HEUTE MB_NB=$NB MB_NACHT_ZUSTAND=$NACHT_ZUSTAND MB_HANDELN=${(F)HANDELN} MB_RF_ZEILE=$RF_ZEILE \
   MB_INFO=${(F)INFO} MB_TB=${(F)TB_LISTE} MB_KW=$KW MB_K5=$K5 MB_SOLL=$T[SOLL] MB_SOLL_TEXT=$SOLL_TEXT MB_WIN=$WIN MB_CI=$CI_ZEILE \
   MB_PAUSE=$TR_PAUSE MB_VOLLDAMPF=$TR_VD MB_BOARD=$BOARD_JSON MB_BOARD_INFO=$BOARD_INFO MB_START=$TR_START \
   MB_HAEUFUNG=$HIER/haeufung.py MB_REPO=$ZR \
   MB_IM_SOLL=$(cv IM_SOLL 3) MB_SPAR_MAX=$(cv SPAR_MAX 10) MB_5H_MAX=$(cv FUENF_STUNDEN_MAX 80) MB_ENTFALLEN=${(F)ENTFALLEN} \
-  python3 -X utf8 -I -c $ENTSCHIEDEN_PY$BERICHT_PY "$AUSGABE")"})
+  python3 -X utf8 -I -c $ENTSCHIEDEN_PY$BERICHT_PY "${AUSGABE:+$AUSGABE.neu}")"})
 [[ -z $HALO_MB_BOARD && -n $BOARD_JSON ]] && rm -f $BOARD_JSON
 (( $#ZEILEN )) || ZEILEN=("Morgenbrief: Bericht ließ sich nicht bauen (python3?)" "Bericht in der Sitzung neon mit /bericht öffnen")
 TEXT="Morgenbrief ${HEUTE[9,10]}.${HEUTE[6,7]}.: ${(j: / :)ZEILEN}"
+
+# --- Protokollblick (Punkt 17, Auftrag #86; Entscheidung orga 10.12.2026): genau ein Aufruf, vor allen Ausgängen des
+# Briefs (Vorprüfung „kein Brief“, Wochenende, Push). Ohne Modell, harte Grenze HALO_MB_PB_SEK (10 s) über perl alarm
+# (macOS hat kein timeout), danach endet die ganze Prozessgruppe (auch Kinder, die die Ausgabe offen halten).
+# Ändert nichts am Brief: nur lokale Variablen, Rückgabe immer 0, eine Protokollzeile.
+# Schalter: ~/halo-nacht/protokollblick.scharf; fehlt er, nur die Protokollzeile „Protokollblick (Trockenlauf)“, niemand
+# wird geweckt. Scharf und neu (Exitcode 3): Wecken von orga über an_neon, danach „zugestellt <Datum>“ an die Ausgabe;
+# scheitert es, kommt die Auffälligkeit morgen wieder. Jeder andere Exitcode: Protokollzeile und Meldung nur an neon,
+# nie push(). Im Trockenlauf des Briefs läuft er nicht (schreibt nichts nach ~/halo-nacht).
+# Probe: HALO_MB_PB_SKRIPT (anderes Zählskript), HALO_MB_PB_SEK (Grenze in Sekunden).
+protokollblick() {
+  [[ -n $TROCKEN ]] && return 0
+  local pb=${HALO_MB_PB_SKRIPT:-$HIER/protokollblick.zsh} aus=$NACHT/protokollblick.txt out rc
+  [[ -n $HALO_MB_PB_SKRIPT || -r $pb ]] || pb=$REPO/tests/protokollblick.zsh
+  out=$(HALO_PB_NACHT=$NACHT HALO_PB_AUSGABE=$aus HALO_PB_HEUTE=$HEUTE \
+    perl -e '$s = shift; $p = fork // exit 126; unless ($p) { setpgrp(0, 0); exec @ARGV or exit 127 }
+      setpgrp($p, $p); $SIG{ALRM} = sub { kill "KILL", -$p; exit 142 }; alarm $s; waitpid($p, 0);
+      exit(($? & 127) ? 128 + ($? & 127) : $? >> 8)' ${HALO_MB_PB_SEK:-10} zsh $pb </dev/null 2>&1); rc=$?
+  out=${${out//$'\n'/ | }[1,160]}
+  case $rc in
+    0) log "Protokollblick: $out" ;;
+    3) if [[ ! -e $NACHT/protokollblick.scharf ]]; then log "Protokollblick (Trockenlauf): $out"
+       elif HALO_NEON_SITZUNG=orga an_neon "INFO Protokollblick: neue Auffälligkeit. Bitte nur die Zeilen ohne # in ~/halo-nacht/protokollblick.txt lesen." protokollblick >/dev/null 2>&1; then
+         print -r -- "zugestellt $HEUTE" >> $aus
+         log "Protokollblick: $out; an orga zugestellt"
+       else log "Protokollblick: $out; Zustellung an orga gescheitert, morgen erneut"; fi ;;
+    *) log "PROTOKOLLBLICK-FEHLER rc=$rc $out"
+       HALO_NEON_SITZUNG=neon an_neon "INFO Protokollblick: Fehler (rc=$rc) $out. Bitte tests/protokollblick.zsh prüfen." protokollblick >/dev/null 2>&1 ;;
+  esac
+  return 0
+}
+protokollblick || true
+
+# --- Board-/Vorrang-Abgleich (Maintainer 10.12.2026 „einen automatismus, damit beides täglich up to date gehalten wird“):
+# tests/board-abgleich.zsh, ohne Modell, nur lesend am Board, setzt nie einen Status (Done macht neon-board nach Ja des
+# directors). Harte Grenze HALO_MB_BA_SEK (60 s) wie beim Protokollblick; Ändert nichts am Brief, Rückgabe immer 0, eine
+# Protokollzeile. Neue Done-Kandidaten und „Vorrang-Liste neu sortieren“ gehen als INFO an den director; nach der Zustellung
+# markiert „--zugestellt“ die Kandidaten als gemeldet (scheitert die Zustellung, kommen sie morgen wieder).
+# Im Trockenlauf des Briefs läuft er nicht (schreibt nach ~/halo-nacht). Probe: HALO_MB_BA_SKRIPT, HALO_MB_BA_SEK.
+board_abgleich() {
+  [[ -n $TROCKEN ]] && return 0
+  local ba=${HALO_MB_BA_SKRIPT:-$HIER/board-abgleich.zsh} out rc zeilen meld
+  [[ -n $HALO_MB_BA_SKRIPT || -r $ba ]] || ba=$REPO/tests/board-abgleich.zsh
+  [[ -r $ba ]] || return 0
+  out=$(HALO_BA_NACHT=$NACHT HALO_BA_HEUTE=$HEUTE \
+    perl -e '$s = shift; $p = fork // exit 126; unless ($p) { setpgrp(0, 0); exec @ARGV or exit 127 }
+      setpgrp($p, $p); $SIG{ALRM} = sub { kill "KILL", -$p; exit 142 }; alarm $s; waitpid($p, 0);
+      exit(($? & 127) ? 128 + ($? & 127) : $? >> 8)' ${HALO_MB_BA_SEK:-60} zsh $ba </dev/null 2>&1); rc=$?
+  zeilen=(${(f)out}); meld=${(F)${(M)zeilen:#MELDUNG director:*}}; zeilen=$zeilen[-1]
+  log "${zeilen[1,200]:-Board-Abgleich: keine Ausgabe (rc=$rc)}"
+  (( rc == 0 )) || return 0
+  [[ -n $meld ]] || return 0
+  if HALO_NEON_SITZUNG=director an_neon "INFO Board-Abgleich: ${meld//MELDUNG director: /}. Done setzt neon-board erst nach deinem Ja; Liste in ~/halo-nacht/board-abgleich-done.txt." board-abgleich >/dev/null 2>&1; then
+    HALO_BA_NACHT=$NACHT zsh $ba --zugestellt >/dev/null 2>&1
+  else log "Board-Abgleich: Zustellung an director gescheitert, morgen erneut"; fi
+  return 0
+}
+board_abgleich || true
+
+# --- Vorprüfung, Teil 2 (Maintainer 7.12.2026 „Variante a“): Brief nur, wenn die erste Zeile „Du musst heute …“ lautet
+# (Punkte aus HANDELN oder überfällige Entscheidungen), der Bericht nicht gebaut wurde oder die Vorprüfung gestört war (im
+# Zweifel Brief). Überfällige Entscheidungen allein (einziger Punkt, kein HANDELN) nur montags (Maintainer 8.12.2026 „ja“).
+# Sonst: kein Bericht, keine Meldung, eine Protokollzeile. kontingent-tage.tsv ist schon geschrieben.
+typeset -A VP_ART; VP_ART=(rueckfragen a abnahme a aufraeumen a release b notfall-hinweis b notfall b nachtlauf b
+  rot-maintainer b kontingent c anmeldung d klasse-c d werkzeug e)
+typeset -a VP_G; VP_G=()
+for g in ${(u)HANDELN_NEU}; do VP_G+=("${VP_ART[$g]:-?} $g"); done
+(( VP_HLOG )) && VP_G+=("c handeln.log ($VP_HLOG)")
+VP_NUR_UE=   # einziger Punkt ist die Zeile „N Entscheidung(en) seit über 7 Tagen offen“ (BERICHT_PY), nichts aus HANDELN
+[[ $#HANDELN -eq 0 && $ZEILEN[1] == "Du musst heute: 1 Punkt" && $ZEILEN[3] == "Zu tun: "*" seit über 7 Tagen offen"* ]] && VP_NUR_UE=1
+[[ -n $VP_NUR_UE ]] && VP_G+=("a überfällige Entscheidungen (montags)")
+[[ $ZEILEN[1] == "Du musst heute"* && $#HANDELN -eq 0 && -z $VP_NUR_UE ]] && VP_G+=("a weitere Punkte im Bericht")
+[[ $ZEILEN[1] == ("Du musst heute"*|"Nichts nötig") ]] || VP_G+=("Bericht nicht gebaut (sicher)")
+(( $#VP_FEHLER )) && VP_G+=("Vorprüfung gestört (sicher)")
+if [[ -n $VP_NUR_UE && $T[WT] -ne 1 && $#VP_FEHLER -eq 0 ]]; then
+  VP_TEXT="kein Brief: nur überfällige Entscheidungen, Erinnerung nur montags (Maintainer 8.12.2026); sonst nichts für den Maintainer (${(j:; :)VP_HINWEIS})"
+  [[ -n $AUSGABE ]] && rm -f $AUSGABE.neu
+  if [[ -n $TROCKEN ]]; then print -r -- "Vorprüfung: $VP_TEXT"; else log "Vorprüfung: $VP_TEXT"; fi
+  exit 0
+fi
+if [[ $ZEILEN[1] == "Nichts nötig" && $#HANDELN -eq 0 && $#VP_FEHLER -eq 0 ]]; then
+  VP_TEXT="kein Brief: nichts für den Maintainer (keine offene Frage, keine Meldung „handeln“, keine rote Prüfung nur für ihn, kein wartender Satz; ${(j:; :)VP_HINWEIS})"
+  [[ -n $AUSGABE ]] && rm -f $AUSGABE.neu
+  if [[ -n $TROCKEN ]]; then print -r -- "Vorprüfung: $VP_TEXT"; else log "Vorprüfung: $VP_TEXT"; fi
+  exit 0
+fi
+[[ -n $AUSGABE && -e $AUSGABE.neu ]] && mv -f $AUSGABE.neu $AUSGABE
+if [[ -n $TROCKEN ]]; then print -r -- "Vorprüfung: Brief nötig: ${(j:, :)VP_G}"; else log "Vorprüfung: Brief nötig: ${(j:, :)VP_G}"; fi
+if (( $#VP_FEHLER )); then
+  an_neon "Morgenbrief-Vorprüfung $HEUTE gestört, Brief zur Sicherheit gebaut: ${(j:; :)VP_FEHLER}" morgenbrief \
+    || log "Vorprüfung: Meldung an neon nicht zugestellt"
+fi
 
 if [[ -n $TROCKEN ]]; then
   print "Morgenbrief – Trockenlauf (kein Netz, kein echter Push, nichts in ~/halo-nacht${HALO_MB_AUSGABE:+, Bericht nach $HALO_MB_AUSGABE})"

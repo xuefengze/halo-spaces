@@ -24,7 +24,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3440">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3452">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -186,6 +186,38 @@ in **Settings → halo.spaces** (including the glow of the active space under "L
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.45.2
+
+- **Mail**: with the sidebar hidden and a dragged list width, the message list, divider and message meet again without a 1 px gap or a double line, and the toolbar buttons no longer jump back when you show the sidebar again (GitHub #84)
+- **Conversations**: opening a conversation always starts at the top message, even when the selected message sits further down (GitHub #60)
+- **Sender pictures**: logos that are themselves a rounded tile fill the circle so their corners just touch the edge
+- **Address book**: on the very first start the contact list has its final width from the first frame
+- **Add-ons and account settings**: the edge of the toolbar row and status bar lines up with the sidebar even when it is still growing
+
+## What's new in 3.45.1
+
+- **Switching spaces and messages**: the halo.spaces look applies from the very first frame: the calendar list arrow no longer turns when you switch to Calendar or Tasks, "Move" and "Mark" no longer flash in a narrow window, the settings footer and "Collected Addresses" no longer show up briefly, and "Save All" no longer appears for a moment when you switch messages
+- **Address book**: on first opening, the address book list and contact list have their final width right away, the search field no longer flickers, and the hidden personal address book no longer shows up briefly in the sidebar
+- **Mail**: after switching folders, the first message you pick no longer shows the mailing list hint and folder of the previous message for a moment
+- **Calendar**: the quick event popup appears right at its place instead of flashing at a guessed position first
+- **Archive account**: on Thunderbird 153 the first run copies the messages instead of finding an empty inbox
+
+## What's new in 3.45.0
+
+- **Mail**: the space bar in the message list shows a hidden reading pane, scrolls the message one screen at a time and then moves on to the next newer message; Shift+Space scrolls back
+- **Buttons**: the toolbar capsules in the main window, the compose window and the message header of a message opened in its own window are each one piece, with an edge all around and one continuous shadow; dark mode gets a soft inner edge
+- **Buttons**: the circle under the mouse sits centred on the icon instead of slightly too low, also on Windows in the compose window
+- **Sidebar**: section titles such as "Favourites", "Tags", account names and "Address Books" line up on one edge
+- **Floating sidebar**: the light inner edge on the right runs straight from top to bottom without a step (GitHub #84, partly)
+- **Today pane**: the weather tooltip shows only temperature and weather, with a real minus sign below zero
+- **Mark menu**: "Add Star" is gone from the toolbar menu (the star button sets it), the menu bar keeps it
+
+## What's new in 3.44.1
+
+- **Today pane**: the tooltips over the weather icon and "Today" use the same capsule as all other tooltips, in light and dark
+- **Tasks**: hiding the Today pane in narrow windows no longer makes "+", the actions and the search field jump at the end
+- **Calendar**: the quick event popup next to a day opens right at its final place the first time, instead of moving after it appears (Windows and Linux)
 
 ## What's new in 3.44.0
 
