@@ -875,6 +875,392 @@ const MacPhotos = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// CardBook-Anbindung (automatisch aktiv, solange CardBook installiert und an ist)
+// ---------------------------------------------------------------------------
+const CARDBOOK_ID = "cardbook@vigneau.philippe";
+
+const CardBookBridge = {
+  ID: CARDBOOK_ID,
+  active: false,
+  byEmail: new Map(), // E-Mail (klein) → { found, displayName, photoURL }
+  pending: new Map(), // E-Mail (klein) → Promise
+  listeners: new Set(),
+  requestHandlers: new Set(), // Hintergrundskript (browser.runtime.sendMessage)
+  pendingRequests: new Map(),
+  nextRequestId: 1,
+  _addonListener: null,
+  _obs: null,
+  _hookedApi: null,
+  _origRefresh: null,
+
+  normEmail(email) {
+    return String(email || "").trim().toLowerCase();
+  },
+
+  // Antwort aus CardBooks headerContacts oder smartTemplates.getContactsFromMail
+  // in eine einheitliche Form bringen
+  normalizeContact(raw) {
+    if (!raw) {
+      return { found: false, displayName: "", photoURL: null };
+    }
+    if (Array.isArray(raw)) {
+      const card = raw.find(c => c && !c.isAList) || raw[0];
+      if (!card) {
+        return { found: false, displayName: "", photoURL: null };
+      }
+      const displayName = String(
+        card.fn || [card.firstname, card.lastname].filter(Boolean).join(" ") || ""
+      ).trim();
+      let photoURL = null;
+      const p = card.photo;
+      if (p?.value && p?.extension) {
+        const ext = String(p.extension).toLowerCase() == "jpg" ? "jpeg" : String(p.extension).toLowerCase();
+        if (/^[a-z0-9.+-]+$/.test(ext)) {
+          photoURL = `data:image/${ext};base64,${p.value}`;
+        }
+      } else if (typeof p?.URI == "string" && /^(?:data:image\/|https?:|file:)/i.test(p.URI)) {
+        photoURL = p.URI;
+      } else if (typeof p?.localURI == "string" && /^(?:data:image\/|file:)/i.test(p.localURI)) {
+        photoURL = p.localURI;
+      }
+      return { found: true, displayName, photoURL };
+    }
+    if (typeof raw == "object" && raw.found) {
+      const displayName = String(raw.displayName || "").trim();
+      const url = typeof raw.photoURL == "string" ? raw.photoURL.trim() : "";
+      const photoURL = /^(?:data:image\/|https?:|file:)/i.test(url) ? url : null;
+      return { found: true, displayName, photoURL };
+    }
+    return { found: false, displayName: "", photoURL: null };
+  },
+
+  // vCard 3.0 für den Rückfallweg (myphoneexplorer.addContact)
+  buildVCard(name, email) {
+    const esc = s => String(s || "").replace(/\\/g, "\\\\").replace(/\r?\n/g, "\\n").replace(/([,;])/g, "\\$1");
+    const addr = String(email || "").trim();
+    let fn = String(name || "").trim();
+    if (!fn || fn.includes("@")) {
+      fn = addr.split("@")[0].replace(/[._]+/g, " ").trim() || addr;
+    }
+    const parts = fn.split(/\s+/).filter(Boolean);
+    const last = parts.length > 1 ? parts[parts.length - 1] : "";
+    const first = parts.length > 1 ? parts.slice(0, -1).join(" ") : fn;
+    return [
+      "BEGIN:VCARD",
+      "VERSION:3.0",
+      `FN:${esc(fn)}`,
+      `N:${esc(last)};${esc(first)};;;`,
+      `EMAIL;TYPE=INTERNET:${addr}`,
+      "END:VCARD",
+      "",
+    ].join("\r\n");
+  },
+
+  cardBookApi(name) {
+    try {
+      const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+      const ext = ExtensionParent?.GlobalManager?.getExtension?.(this.ID);
+      return ext?.experimentAPIManager?.apis?.get?.(name)
+        || ext?.apiManager?.apis?.get?.(name)
+        || null;
+    } catch {
+      return null;
+    }
+  },
+
+  // Direkter Zugriff auf CardBooks Experiment-API headerContacts (ab CardBook 120):
+  // liefert Name + Foto aus CardBooks IndexedDB und öffnet den echten Kontakt-Dialog
+  headerContactsApi() {
+    const api = this.cardBookApi("headerContacts");
+    if (api && api != this._hookedApi && typeof api.refresh == "function") {
+      this._unhookRefresh();
+      const orig = api.refresh;
+      this._hookedApi = api;
+      this._origRefresh = orig;
+      api.refresh = (...args) => {
+        const res = orig.apply(api, args);
+        this.invalidate();
+        return res;
+      };
+    }
+    return api;
+  },
+
+  // Konversationsansicht (#mcConversation) legt für jede Mail ein eigenes
+  // about:message-Dokument an – CardBooks headerContacts und headerAddressMenus
+  // beobachten nur #messageBrowser und würden diese Dokumente sonst übersehen
+  attachMessageWindow(win) {
+    if (!this.active || !win) {
+      return false;
+    }
+    let attached = false;
+    for (const name of ["headerContacts", "headerAddressMenus"]) {
+      const api = this.cardBookApi(name);
+      if (api && typeof api.addToWindow == "function") {
+        try {
+          api.addToWindow(win);
+          if (name == "headerAddressMenus") {
+            attached = true;
+          }
+        } catch {}
+      }
+    }
+    return attached;
+  },
+
+  _unhookRefresh() {
+    if (this._hookedApi && this._origRefresh) {
+      try {
+        this._hookedApi.refresh = this._origRefresh;
+      } catch {}
+    }
+    this._hookedApi = null;
+    this._origRefresh = null;
+  },
+
+  sendExternal(message, timeoutMs = 4000) {
+    if (!this.requestHandlers.size) {
+      return Promise.resolve(null);
+    }
+    const id = this.nextRequestId++;
+    return new Promise(resolve => {
+      const timer = setTimeout(() => {
+        this.pendingRequests.delete(id);
+        resolve(null);
+      }, timeoutMs);
+      this.pendingRequests.set(id, { resolve, timer });
+      for (const handler of this.requestHandlers) {
+        try {
+          handler({ id, message });
+          return;
+        } catch {}
+      }
+      clearTimeout(timer);
+      this.pendingRequests.delete(id);
+      resolve(null);
+    });
+  },
+
+  resolveExternal(id, result, error) {
+    const entry = this.pendingRequests.get(id);
+    if (!entry) {
+      return;
+    }
+    clearTimeout(entry.timer);
+    this.pendingRequests.delete(id);
+    entry.resolve(error ? null : result);
+  },
+
+  setActive(on) {
+    const next = !!on;
+    if (next == this.active) {
+      return;
+    }
+    this.active = next;
+    if (!next) {
+      this._unhookRefresh();
+    }
+    this.invalidate();
+  },
+
+  invalidate(email = null) {
+    if (email) {
+      const key = this.normEmail(email);
+      this.byEmail.delete(key);
+      this.pending.delete(key);
+    } else {
+      this.byEmail.clear();
+      this.pending.clear();
+    }
+    this.listeners.forEach(fn => {
+      try {
+        fn();
+      } catch {}
+    });
+  },
+
+  async refreshActive() {
+    try {
+      const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+      const addon = await AddonManager.getAddonByID(this.ID);
+      this.setActive(Boolean(addon?.isActive));
+    } catch {
+      this.setActive(false);
+    }
+  },
+
+  start() {
+    this.refreshActive();
+    try {
+      const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+      if (!this._addonListener) {
+        this._addonListener = {
+          onEnabled: a => a?.id == this.ID && this.setActive(true),
+          onDisabled: a => a?.id == this.ID && this.setActive(false),
+          onInstalled: a => a?.id == this.ID && this.setActive(Boolean(a.isActive)),
+          onUninstalled: a => a?.id == this.ID && this.setActive(false),
+        };
+        AddonManager.addAddonListener(this._addonListener);
+      }
+    } catch {}
+    if (!this._obs) {
+      this._obs = { observe: () => this.active && this.invalidate() };
+      for (const topic of ["cardbook.cardCreated", "cardbook.cardModified", "cardbook.cardsDeleted", "cardbook.syncFinished"]) {
+        try {
+          Services.obs.addObserver(this._obs, topic);
+        } catch {}
+      }
+    }
+  },
+
+  stop() {
+    this._unhookRefresh();
+    if (this._addonListener) {
+      try {
+        const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+        AddonManager.removeAddonListener(this._addonListener);
+      } catch {}
+      this._addonListener = null;
+    }
+    if (this._obs) {
+      for (const topic of ["cardbook.cardCreated", "cardbook.cardModified", "cardbook.cardsDeleted", "cardbook.syncFinished"]) {
+        try {
+          Services.obs.removeObserver(this._obs, topic);
+        } catch {}
+      }
+      this._obs = null;
+    }
+    for (const entry of this.pendingRequests.values()) {
+      clearTimeout(entry.timer);
+      entry.resolve(null);
+    }
+    this.pendingRequests.clear();
+    this.byEmail.clear();
+    this.pending.clear();
+    this.active = false;
+  },
+
+  peek(email) {
+    if (!this.active) {
+      return undefined;
+    }
+    const key = this.normEmail(email);
+    return key ? this.byEmail.get(key) : undefined;
+  },
+
+  lookup(email) {
+    if (!this.active) {
+      return Promise.resolve(null);
+    }
+    const key = this.normEmail(email);
+    if (!key) {
+      return Promise.resolve(null);
+    }
+    if (this.byEmail.has(key)) {
+      return Promise.resolve(this.byEmail.get(key));
+    }
+    if (!this.pending.has(key)) {
+      const p = this._lookup(key)
+        .catch(() => ({ found: false, displayName: "", photoURL: null }))
+        .then(res => {
+          if (this.active) {
+            this.byEmail.set(key, res);
+          }
+          this.pending.delete(key);
+          return res;
+        });
+      this.pending.set(key, p);
+    }
+    return this.pending.get(key);
+  },
+
+  async _lookup(email) {
+    const api = this.headerContactsApi();
+    if (api?.findContactListeners?.size) {
+      for (const listener of api.findContactListeners) {
+        try {
+          const raw = await listener({ email, name: "", header: "from" }, { id: null });
+          if (raw) {
+            return this.normalizeContact(raw);
+          }
+        } catch {}
+      }
+    }
+    const extRes = await this.sendExternal({ query: "smartTemplates.getContactsFromMail", mail: email });
+    return this.normalizeContact(extRes);
+  },
+
+  _tabIdFor(win, api) {
+    try {
+      const tab = win?.browsingContext?.topChromeWindow?.document?.getElementById("tabmail")?.currentTabInfo;
+      if (tab && api?.extension?.tabManager) {
+        return api.extension.tabManager.getWrapper(tab)?.id ?? null;
+      }
+    } catch {}
+    return null;
+  },
+
+  async addContact(person, win) {
+    const email = String(person?.email || "").trim();
+    const name = String(person?.name || "").trim();
+    if (!this.active || !email) {
+      return false;
+    }
+    const api = this.headerContactsApi();
+    if (api?.addListeners?.size) {
+      const tabId = this._tabIdFor(win, api);
+      for (const listener of api.addListeners) {
+        try {
+          const ok = await listener({ email, name, header: "from" }, { id: tabId });
+          if (ok !== false) {
+            this.invalidate(email);
+            return true;
+          }
+        } catch {}
+      }
+    }
+    // Rückfall: vCard direkt im ersten beschreibbaren CardBook-Adressbuch anlegen
+    const books = await this.sendExternal({ query: "simpleMailRedirection.getAddressBooks" });
+    const target = Array.isArray(books) ? books.find(b => b?.id && !b.readonly) : null;
+    if (!target) {
+      await this.sendExternal({ query: "simpleMailRedirection.openBook" });
+      return false;
+    }
+    const actionId = await this.sendExternal({
+      query: "myphoneexplorer.addContact",
+      dirPrefId: target.id,
+      vCard: this.buildVCard(name, email),
+    });
+    if (actionId) {
+      await this.sendExternal({ query: "myphoneexplorer.refreshCBView", dirPrefId: target.id });
+      this.invalidate(email);
+      return true;
+    }
+    return false;
+  },
+
+  async openContact(person, win) {
+    const email = String(person?.email || "").trim();
+    const name = String(person?.name || "").trim();
+    if (!this.active || !email) {
+      return false;
+    }
+    const api = this.headerContactsApi();
+    if (api?.openListeners?.size) {
+      const tabId = this._tabIdFor(win, api);
+      for (const listener of api.openListeners) {
+        try {
+          await listener({ email, name, header: "from" }, { id: tabId });
+          return true;
+        } catch {}
+      }
+    }
+    await this.sendExternal({ query: "simpleMailRedirection.openBook" });
+    return true;
+  },
+};
+
 class LogoCache {
   constructor() {
     this.path = PathUtils.join(PathUtils.profileDir, CACHE_FILE);
@@ -1174,48 +1560,30 @@ class AvatarResolver {
     }
   }
 
-  async fromAddressBook(email) {
-    let card = null;
-    try {
-      card = MailServices.ab.cardForEmailAddress(email);
-    } catch {
-      return null;
-    }
-    const url = card?.photoURL;
-    if (url?.startsWith("data:")) {
-      return url;
-    }
-    if (url?.startsWith("file:")) {
-      // Foto im lokalen Adressbuch: Thunderbird legt es als Datei in <Profil>/Photos ab
-      const win = this.getWindow();
-      if (win) {
-        try {
-          const path = Services.io.newURI(url).QueryInterface(Ci.nsIFileURL).file.path;
-          // nur ganze Dateien bis 2 MB – größere (alte Profile: Kamerafoto
-          // unverändert kopiert) nicht abgeschnitten anzeigen, sondern wie im
-          // Netz-Zweig überspringen
-          const { size } = await IOUtils.stat(path);
-          if (size >= 100 && size <= 2 * 1024 * 1024) {
-            const buf = await IOUtils.read(path);
-            return `data:image/jpeg;base64,${bytesToBase64(win, buf)}`;
-          }
-        } catch {} // gewollt: kein Bild in diesem Ordner, nächster Weg
-      }
-    }
-    // Foto aus der macOS-Kontakte-App (iCloud-Fotos sind nur als Link hinterlegt)
-    const local = MacPhotos.lookup([email, ...(card?.emailAddresses || [])], card?.displayName);
-    if (local) {
-      const win = this.getWindow();
-      try {
-        const buf = await IOUtils.read(local);
-        return `data:image/jpeg;base64,${bytesToBase64(win, buf)}`;
-      } catch {} // gewollt: kein lokales Bild, nächster Weg
-    }
+  async photoFromURL(url) {
     if (!url) {
       return null;
     }
+    if (url.startsWith("data:")) {
+      return url;
+    }
     const win = this.getWindow();
     if (!win) {
+      return null;
+    }
+    if (url.startsWith("file:")) {
+      // Foto als lokale Datei (z. B. <Profil>/Photos)
+      try {
+        const path = Services.io.newURI(url).QueryInterface(Ci.nsIFileURL).file.path;
+        // nur ganze Dateien bis 2 MB – größere (alte Profile: Kamerafoto
+        // unverändert kopiert) nicht abgeschnitten anzeigen, sondern wie im
+        // Netz-Zweig überspringen
+        const { size } = await IOUtils.stat(path);
+        if (size >= 100 && size <= 2 * 1024 * 1024) {
+          const buf = await IOUtils.read(path);
+          return `data:image/jpeg;base64,${bytesToBase64(win, buf)}`;
+        }
+      } catch {} // gewollt: kein Bild in diesem Ordner, nächster Weg
       return null;
     }
     try {
@@ -1233,6 +1601,51 @@ class AvatarResolver {
     } catch {
       return null;
     }
+  }
+
+  async fromAddressBook(email) {
+    if (CardBookBridge.active) {
+      const cb = await CardBookBridge.lookup(email);
+      if (cb?.photoURL) {
+        const data = await this.photoFromURL(cb.photoURL);
+        if (data) {
+          return data;
+        }
+      }
+      // Foto aus der macOS-Kontakte-App als Ergänzung (z. B. iCloud-Kontakte ohne Foto in CardBook)
+      const local = MacPhotos.lookup([email], cb?.displayName);
+      if (local) {
+        const win = this.getWindow();
+        try {
+          const buf = await IOUtils.read(local);
+          return `data:image/jpeg;base64,${bytesToBase64(win, buf)}`;
+        } catch {} // gewollt: kein lokales Bild, nächster Weg
+      }
+      return null;
+    }
+    let card = null;
+    try {
+      card = MailServices.ab.cardForEmailAddress(email);
+    } catch {
+      return null;
+    }
+    const url = card?.photoURL;
+    if (url?.startsWith("data:") || url?.startsWith("file:")) {
+      const data = await this.photoFromURL(url);
+      if (data) {
+        return data;
+      }
+    }
+    // Foto aus der macOS-Kontakte-App (iCloud-Fotos sind nur als Link hinterlegt)
+    const local = MacPhotos.lookup([email, ...(card?.emailAddresses || [])], card?.displayName);
+    if (local) {
+      const win = this.getWindow();
+      try {
+        const buf = await IOUtils.read(local);
+        return `data:image/jpeg;base64,${bytesToBase64(win, buf)}`;
+      } catch {} // gewollt: kein lokales Bild, nächster Weg
+    }
+    return this.photoFromURL(url);
   }
 
   async domainLogo(domain, org) {

@@ -586,7 +586,7 @@ const FifthSpace = {
   // wie ihn die Auswahl in den Einstellungen zeigt (vorher zeigte sie ihn, der Platz blieb aber leer).
   // Die Wahl bleibt gespeichert und gilt wieder, sobald die Erweiterung zurück ist.
   addonChoice(w) {
-    const spaces = this.addonSpaces(w);
+    const spaces = this.addonSpaces(w).filter(a => !(typeof CardBookBridge != "undefined" && CardBookBridge.active && CardBookSpace.isCardBookSpace(a.space)));
     const want = Services.prefs.getStringPref(FIFTH_ADDON_PREF, "");
     return spaces.find(s => s.name == want) || spaces[0] || null;
   },
@@ -1005,6 +1005,171 @@ const FifthSpace = {
       root.removeAttribute("mc-fifth-current");
       d.l10n?.translateElements([chat, item()].filter(Boolean));
       delete w.__mcFifth;
+    });
+  },
+};
+
+// Adressbuch-Bereich in der Spaces-Leiste: ist CardBook aktiv, ersetzt es
+// Thunderbirds eigenes Adressbuch am Platz von #addressBookButton (sowie im
+// Bereiche-Menü und bei toAddressBook); CardBooks eigener Knopf und Menüeintrag
+// bleiben ausgeblendet. Beim Deaktivieren kehrt Thunderbirds Adressbuch zurück.
+const CardBookSpace = {
+  isCardBookSpace(space) {
+    if (!space?.isExtensionSpace) {
+      return false;
+    }
+    const id = space.extension?.id || "";
+    const name = String(space.name || "");
+    const url = String(space.url || "");
+    return id == "cardbook@vigneau.philippe"
+      || /cardbook/i.test(name)
+      || url.includes("wdw_mainWindow.html");
+  },
+  findSpace(w) {
+    return (w?.gSpacesToolbar?.spaces || []).find(s => this.isCardBookSpace(s)) || null;
+  },
+  isCardBookTab(w, tab) {
+    if (!tab) {
+      return false;
+    }
+    const space = this.findSpace(w);
+    if (space?.tabInSpace?.(tab)) {
+      return true;
+    }
+    try {
+      return String(tab.browser?.currentURI?.spec || "").includes("wdw_mainWindow.html");
+    } catch {
+      return false;
+    }
+  },
+  open(w) {
+    const tm = w?.document?.getElementById("tabmail");
+    const space = this.findSpace(w);
+    if (space && tm && w.gSpacesToolbar) {
+      w.gSpacesToolbar.openSpace(tm, space);
+      return true;
+    }
+    if (typeof CardBookBridge != "undefined" && CardBookBridge.active) {
+      CardBookBridge.sendExternal({ query: "simpleMailRedirection.openBook" });
+      return true;
+    }
+    return false;
+  },
+  attach(w, restorers) {
+    const d = w?.document;
+    const ab = d?.getElementById("addressBookButton");
+    const tm = d?.getElementById("tabmail");
+    const bar = d?.getElementById("spacesToolbar");
+    if (!ab || !tm || !bar || !w.gSpacesToolbar || w.__mcCardBookSpace) {
+      return;
+    }
+    w.__mcCardBookSpace = true;
+    const item = () => d.getElementById("spacesPopupButtonAddressBook");
+    const hiddenEls = new Set();
+    const unhide = () => {
+      for (const el of hiddenEls) {
+        try {
+          el.hidden = false;
+        } catch {}
+      }
+      hiddenEls.clear();
+    };
+    const sync = () => {
+      const on = typeof CardBookBridge != "undefined" && CardBookBridge.active;
+      const active = on && this.isCardBookTab(w, tm.currentTabInfo);
+      ab.classList.toggle("current", active || (!on && w.gSpacesToolbar.currentSpace?.button == ab));
+    };
+    const apply = () => {
+      unhide();
+      const on = typeof CardBookBridge != "undefined" && CardBookBridge.active;
+      const mi = item();
+      if (on) {
+        const space = this.findSpace(w);
+        const title = space?.button?.title || "CardBook";
+        ab.title = title;
+        if (mi) {
+          mi.label = title;
+        }
+        for (const el of [space?.button, space?.menuitem].filter(Boolean)) {
+          el.hidden = true;
+          hiddenEls.add(el);
+        }
+      } else {
+        d.l10n?.translateElements([ab, mi].filter(Boolean));
+      }
+      sync();
+    };
+    const onBarClick = event => {
+      if (typeof CardBookBridge != "undefined" && CardBookBridge.active && event.target?.closest?.("#addressBookButton")) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        this.open(w);
+      }
+    };
+    const onCommand = event => {
+      if (typeof CardBookBridge != "undefined" && CardBookBridge.active && event.target?.id == "spacesPopupButtonAddressBook") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        this.open(w);
+      }
+    };
+    bar.addEventListener("click", onBarClick, true);
+    d.addEventListener("command", onCommand, true);
+    const origToAB = typeof w.toAddressBook == "function" ? w.toAddressBook : null;
+    if (origToAB) {
+      w.toAddressBook = (...args) => {
+        if (typeof CardBookBridge != "undefined" && CardBookBridge.active && this.open(w)) {
+          return undefined;
+        }
+        return origToAB.apply(w, args);
+      };
+    }
+    const monitor = {
+      monitorName: "mcCardBookSpace",
+      onTabTitleChanged() {},
+      onTabOpened() {},
+      onTabPersist() {},
+      onTabRestored() {},
+      onTabClosing() {},
+      onTabSwitched: () => w.setTimeout(sync, 0),
+    };
+    tm.registerTabMonitor(monitor);
+    const addons = d.getElementById("spacesToolbarAddonsContainer");
+    let pending = false;
+    const later = () => {
+      if (!pending && !w.closed) {
+        pending = true;
+        w.setTimeout(() => {
+          pending = false;
+          apply();
+        }, 0);
+      }
+    };
+    const mo = addons ? new w.MutationObserver(later) : null;
+    mo?.observe(addons, { childList: true });
+    if (typeof CardBookBridge != "undefined") {
+      CardBookBridge.listeners.add(later);
+    }
+    const onUnload = () => {
+      if (typeof CardBookBridge != "undefined") {
+        CardBookBridge.listeners.delete(later);
+      }
+    };
+    w.addEventListener("unload", onUnload, { once: true });
+    apply();
+    restorers?.push(() => {
+      bar.removeEventListener("click", onBarClick, true);
+      d.removeEventListener("command", onCommand, true);
+      tm.unregisterTabMonitor(monitor);
+      mo?.disconnect();
+      onUnload();
+      w.removeEventListener("unload", onUnload);
+      if (origToAB) {
+        w.toAddressBook = origToAB;
+      }
+      unhide();
+      d.l10n?.translateElements([ab, item()].filter(Boolean));
+      delete w.__mcCardBookSpace;
     });
   },
 };

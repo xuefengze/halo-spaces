@@ -1,0 +1,410 @@
+/* halo.spaces – ruhige Gestaltung und Ausrichtung für CardBooks
+   Kontakt-Dialog (wdw_cardEdition.html) in Hell und Dunkel.
+   Gilt ausschließlich für dieses Dokument (moz-extension://…/wdw_cardEdition.html). */
+
+@-moz-document regexp("moz-extension://[^/]+/chrome/content/HTML/cardEdition/wdw_cardEdition\\.html.*") {
+  :root#wdw_cardEdition {
+    --mt-window: #FFFFFF;
+    --mt-card: #F5F5F7;
+    --mt-field: #FFFFFF;
+    --mt-control: rgba(0, 0, 0, 0.06);
+    --mt-control-hover: rgba(0, 0, 0, 0.11);
+    --mt-hairline: rgba(0, 0, 0, 0.12);
+    --mt-border: rgba(0, 0, 0, 0.08);
+    --mt-text: #1D1D1F;
+    --mt-text-secondary: #6E6E73;
+    --cb-parent-bg: var(--mt-card);
+    --cb-border: var(--mt-border);
+    --tab-line-color: AccentColor;
+    --highlight-color: AccentColor;
+    color-scheme: light dark;
+    font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    background-color: var(--mt-window) !important;
+    color: var(--mt-text) !important;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root#wdw_cardEdition {
+      --mt-window: #1E1E1E;
+      --mt-card: #2A2A2C;
+      --mt-field: #1E1E1E;
+      --mt-control: rgba(255, 255, 255, 0.10);
+      --mt-control-hover: rgba(255, 255, 255, 0.16);
+      --mt-hairline: rgba(255, 255, 255, 0.16);
+      --mt-border: rgba(255, 255, 255, 0.10);
+      --mt-text: #F5F5F7;
+      --mt-text-secondary: #98989D;
+      --cb-parent-bg-dark: var(--mt-card);
+    }
+  }
+
+  #wdw_cardEdition,
+  #wdw_cardEditionBody {
+    background-color: var(--mt-window) !important;
+    color: var(--mt-text) !important;
+    margin: 0 !important;
+    overflow-x: clip !important;
+  }
+
+  /* overflow: clip statt hidden – verhindert, dass Fokus-Scrollen (z. B. beim
+     Wählen einer Kategorie) den gesamten Inhalt nach links verschiebt;
+     minmax(0, 1fr) verhindert, dass das Grid über die Fensterbreite wächst */
+  #wdw_cardEdition #zoomWrapper {
+    overflow: clip !important;
+  }
+
+  #wdw_cardEdition #zoomContainer.grid-container-2 {
+    grid-template-columns: minmax(0, 1fr) !important;
+    overflow-x: clip !important;
+  }
+
+  /* Reiterleiste oben: Luft an den Seiten, Akzentlinie unter dem aktiven Reiter */
+  #wdw_cardEdition #cardbookContactButtonsBox {
+    padding: 0 16px !important;
+    gap: 6px !important;
+    border-bottom: 1px solid var(--mt-border) !important;
+    margin-block-end: 0 !important;
+    background-color: var(--mt-window) !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+  }
+
+  #wdw_cardEdition .cardbookContactButtons {
+    padding: 8px 10px !important;
+    font-size: 13px !important;
+    color: var(--mt-text-secondary) !important;
+    border-bottom: 2px solid transparent !important;
+  }
+
+  #wdw_cardEdition .cardbookContactButtons[visuallyselected="true"] {
+    color: var(--mt-text) !important;
+    border-bottom-color: AccentColor !important;
+    font-weight: 600 !important;
+  }
+
+  /* Hauptbereich: nie breiter als das Fenster (sonst verschieben lange
+     Kategorie-Tags die ganze Ansicht nach links und rechts) */
+  #wdw_cardEdition #zoomContainer > .body-container {
+    align-items: stretch !important;
+    overflow-x: clip !important;
+    overflow-y: auto !important;
+    min-width: 0 !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+  }
+
+  #wdw_cardEdition #editContainer {
+    padding: 12px 16px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+  }
+
+  #wdw_cardEdition #generalTabPanel {
+    gap: 10px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  #wdw_cardEdition .fullWidth {
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+
+  /* Kopfbereich: feste Beschriftungsspalte, Tabelle bricht lange Kategorien um statt breiter zu werden */
+  #wdw_cardEdition #generalTabPanel > .hbox.left-to-right:first-child {
+    align-items: center !important;
+    gap: 16px !important;
+    min-width: 0 !important;
+  }
+
+  #wdw_cardEdition #headerTable {
+    table-layout: fixed !important;
+    border-spacing: 0 6px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  #wdw_cardEdition #headerTable td:first-child {
+    width: 104px !important;
+    min-width: 104px !important;
+    white-space: nowrap !important;
+    padding-inline-end: 12px !important;
+    vertical-align: middle !important;
+  }
+
+  #wdw_cardEdition #headerTable td:not(:first-child) {
+    width: auto !important;
+    max-width: none !important;
+    min-width: 0 !important;
+  }
+
+  #wdw_cardEdition #headerTable td:not(:first-child) > .hbox {
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+
+  #wdw_cardEdition #headerTable label.boldFont {
+    font-weight: 500 !important;
+    color: var(--mt-text-secondary) !important;
+  }
+
+  /* Symbol „Name automatisch berechnen“ hinter das Feld: alle vier Kopf-Felder beginnen links bündig */
+  #wdw_cardEdition #fnRow #autoComputeFnButton {
+    order: 2 !important;
+    margin-inline: 6px 0 !important;
+    flex-shrink: 0 !important;
+  }
+
+  #wdw_cardEdition #fnRow #fnInputText {
+    order: 1 !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+  }
+
+  #wdw_cardEdition #preferDisplayNameDiv {
+    justify-content: flex-start !important;
+    margin-top: 4px !important;
+    font-size: 12px !important;
+    color: var(--mt-text-secondary) !important;
+  }
+
+  /* Kategorie-Feld und ausgewählte Kategorie-Tags: sauber umbrechen statt die Tabelle zu sprengen */
+  #wdw_cardEdition #categoriesInputDropDown {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+  }
+
+  #wdw_cardEdition #categoriesInputDropDown .dropdownContainer {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    flex-wrap: wrap !important;
+    gap: 4px 6px !important;
+    box-sizing: border-box !important;
+  }
+
+  #wdw_cardEdition #categoriesInputDropDown .dropdownContainer > input {
+    flex: 1 1 130px !important;
+    min-width: 96px !important;
+    max-width: 100% !important;
+    margin-inline-end: 0 !important;
+  }
+
+  #wdw_cardEdition #categoriesInputDropDown .dropdownContainer > div.listitem {
+    max-width: 100% !important;
+    min-width: 0 !important;
+    flex-wrap: wrap !important;
+    gap: 4px !important;
+  }
+
+  #wdw_cardEdition #categoriesInputDropDown .dropdownContainer > div.listitem > div.item {
+    max-width: 100% !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    margin: 0 !important;
+  }
+
+  #wdw_cardEdition #imageBox {
+    padding-inline: 4px !important;
+    flex-shrink: 0 !important;
+  }
+
+  /* Kästen (Persönliches, Berufliches, E-Mail, Telefon, Adresse …) */
+  #wdw_cardEdition .parentShadowBox {
+    background-color: var(--mt-card) !important;
+    border: 1px solid var(--mt-border) !important;
+    border-radius: 10px !important;
+    box-shadow: none !important;
+    padding: 10px 12px !important;
+    margin: 0 !important;
+    box-sizing: border-box !important;
+  }
+
+  #wdw_cardEdition #generalTabPanel > .hbox.left-to-right:nth-child(2) {
+    gap: 10px !important;
+    align-items: stretch !important;
+    min-width: 0 !important;
+  }
+
+  #wdw_cardEdition #personalGroupbox,
+  #wdw_cardEdition #orgGroupbox {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    overflow: hidden !important;
+  }
+
+  #wdw_cardEdition #personalTable,
+  #wdw_cardEdition #orgTable {
+    width: 100% !important;
+    border-spacing: 0 4px !important;
+  }
+
+  #wdw_cardEdition #personalTable tr.indentRow td:first-child,
+  #wdw_cardEdition #orgTable tr.indentRow td:first-child {
+    padding-left: 0 !important;
+    padding-inline-end: 8px !important;
+    white-space: nowrap !important;
+    width: 1% !important;
+  }
+
+  #wdw_cardEdition #personalTable td:not(:first-child),
+  #wdw_cardEdition #orgTable td:not(:first-child) {
+    min-width: 0 !important;
+    width: auto !important;
+  }
+
+  #wdw_cardEdition #personalTable input[type="text"],
+  #wdw_cardEdition #orgTable input[type="text"] {
+    flex: 1 1 auto !important;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  /* Datumsfelder (Geburtstag / Jahrestag): kompakt, damit sie im Kasten bleiben */
+  #wdw_cardEdition .dateContainer {
+    gap: 4px !important;
+    min-width: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  #wdw_cardEdition .dateContainer #year {
+    width: 58px !important;
+    min-width: 52px !important;
+    flex: 0 0 58px !important;
+    padding: 3px 4px !important;
+  }
+
+  #wdw_cardEdition .dateContainer #month,
+  #wdw_cardEdition .dateContainer #day {
+    flex: 1 1 0 !important;
+    min-width: 44px !important;
+    max-width: none !important;
+    padding: 3px 4px !important;
+  }
+
+  #wdw_cardEdition .dateContainer #datePicker {
+    margin-right: 0 !important;
+    flex-shrink: 0 !important;
+  }
+
+  #wdw_cardEdition #typesGroupbox {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 8px !important;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  /* E-Mail-, Telefon-, Adress- und Chat-Zeilen: Typ-Liste kompakter, damit die Adresse ganz Platz hat */
+  #wdw_cardEdition #typesGroupbox select[id$="_menuType"] {
+    width: 112px !important;
+    max-width: 112px !important;
+  }
+
+  #wdw_cardEdition #typesGroupbox select[id$="_menuIMPPType"] {
+    width: 144px !important;
+    max-width: 144px !important;
+  }
+
+  #wdw_cardEdition #typesGroupbox input[id$="_valueBox"] {
+    flex: 1 1 180px !important;
+    min-width: 140px !important;
+  }
+
+  /* Eingabefelder und Auswahlfelder: kleiner Radius, Haarlinie, kein Schatten */
+  #wdw_cardEdition input[type="text"],
+  #wdw_cardEdition input[type="number"],
+  #wdw_cardEdition textarea,
+  #wdw_cardEdition select {
+    background-color: var(--mt-field) !important;
+    color: var(--mt-text) !important;
+    border: 1px solid var(--mt-hairline) !important;
+    border-radius: 6px !important;
+    padding: 4px 8px !important;
+    min-height: 26px !important;
+    box-sizing: border-box !important;
+    font: inherit !important;
+    font-size: 13px !important;
+  }
+
+  #wdw_cardEdition input[type="text"]:focus,
+  #wdw_cardEdition input[type="number"]:focus,
+  #wdw_cardEdition textarea:focus,
+  #wdw_cardEdition select:focus {
+    outline: 2px solid color-mix(in srgb, AccentColor 45%, transparent) !important;
+    outline-offset: -1px !important;
+    border-color: AccentColor !important;
+  }
+
+  /* Kleine Aktionsknöpfe (+, ✓, ↑, ↓, Löschen) kompakt statt 3 em breit */
+  #wdw_cardEdition .small-button {
+    min-width: 26px !important;
+    width: 26px !important;
+    height: 26px !important;
+    padding: 0 !important;
+    margin: 0 0 0 4px !important;
+    border: 1px solid var(--mt-border) !important;
+    border-radius: 6px !important;
+    background-color: var(--mt-control) !important;
+    color: var(--mt-text) !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+
+  #wdw_cardEdition .small-button:not(.hidden) {
+    display: inline-flex !important;
+  }
+
+  #wdw_cardEdition .small-button:hover:not(:disabled) {
+    background-color: var(--mt-control-hover) !important;
+  }
+
+  /* Fußleiste: genug Rand, Abstand zwischen den Knöpfen, Kapselform wie Apple-Dialoge */
+  #wdw_cardEdition #zoomContainer > .footer-container {
+    padding: 10px 16px !important;
+    gap: 10px !important;
+    align-items: center !important;
+    background-color: var(--mt-window) !important;
+    border-top: 1px solid var(--mt-border) !important;
+    box-sizing: border-box !important;
+  }
+
+  #wdw_cardEdition #zoomContainer > .footer-container > .hbox {
+    gap: 8px !important;
+    align-items: center !important;
+  }
+
+  #wdw_cardEdition #zoomContainer > .footer-container button {
+    border-radius: 999px !important;
+    padding: 5px 14px !important;
+    min-height: 28px !important;
+    margin: 0 !important;
+    border: 1px solid var(--mt-border) !important;
+    background-color: var(--mt-control) !important;
+    color: var(--mt-text) !important;
+    font: inherit !important;
+    font-size: 13px !important;
+    font-weight: 500 !important;
+    cursor: default !important;
+  }
+
+  #wdw_cardEdition #zoomContainer > .footer-container button:hover:not(:disabled) {
+    background-color: var(--mt-control-hover) !important;
+  }
+
+  #wdw_cardEdition #zoomContainer > .footer-container :is(#saveEditionButton, #createEditionButton) {
+    background-color: AccentColor !important;
+    border-color: transparent !important;
+    color: AccentColorText !important;
+  }
+
+  #wdw_cardEdition #zoomContainer > .footer-container :is(#saveEditionButton, #createEditionButton):hover:not(:disabled) {
+    filter: brightness(1.06) !important;
+  }
+}

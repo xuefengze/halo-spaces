@@ -120,6 +120,42 @@
         "async": true,
         "description": "Systemeinstellung der Ortung öffnen (Wetter)",
         "parameters": []
+      },
+      {
+        "name": "cardBookResponse",
+        "type": "function",
+        "async": true,
+        "description": "Antwort auf eine Anfrage an CardBook aus dem Hintergrundskript",
+        "parameters": [
+          {
+            "name": "id",
+            "type": "integer"
+          },
+          {
+            "name": "result",
+            "type": "any",
+            "optional": true
+          },
+          {
+            "name": "error",
+            "type": "string",
+            "optional": true
+          }
+        ]
+      }
+    ],
+    "events": [
+      {
+        "name": "onCardBookRequest",
+        "type": "function",
+        "description": "Anfrage an CardBook über browser.runtime.sendMessage",
+        "parameters": [
+          {
+            "name": "request",
+            "type": "object",
+            "additionalProperties": true
+          }
+        ]
       }
     ]
   }

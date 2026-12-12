@@ -188,7 +188,35 @@ class EnhancerMailkarten {
       own = row.view.getMsgHdrAt(row._index);
     } catch {} // gewollt: Zeile nicht mehr in der Ansicht, dann ohne eigene Mail
     const persons = personsFor(hdr, outgoing);
-    const label = persons.map(p => senderLabel(p.name, p.email)).filter(Boolean).join(", ");
+    const key = persons.map(p => p.email || p.name).join(",");
+    el.dataset.mcSenderKey = key;
+    const labelWith = hits => persons.map((p, i) => senderLabel(hits?.[i]?.displayName || p.name, p.email)).filter(Boolean).join(", ");
+    const hits = CardBookBridge.active ? persons.map(p => p.email ? CardBookBridge.peek(p.email) : null) : null;
+    const hasCb = Boolean(hits?.some(h => h?.displayName));
+    const label = labelWith(hits);
+    if (CardBookBridge.active && persons.some((p, i) => p.email && hits[i] === undefined)) {
+      Promise.all(persons.map(p => p.email ? CardBookBridge.lookup(p.email) : null)).then(resolved => {
+        if (el.dataset.mcSenderKey != key || !resolved.some(h => h?.displayName)) {
+          return;
+        }
+        const next = labelWith(resolved);
+        if (next && el.textContent != next) {
+          el.textContent = next;
+          if (!el.title) {
+            el.title = persons.map(p => p.email || p.name).filter(Boolean).join(", ");
+          }
+        }
+      });
+    }
+    if (hasCb) {
+      if (label && el.textContent != label) {
+        el.textContent = label;
+        if (!el.title) {
+          el.title = persons.map(p => p.email || p.name).filter(Boolean).join(", ");
+        }
+      }
+      return;
+    }
     if (own && own != hdr && (own.messageKey != hdr.messageKey || own.folder?.URI != hdr.folder?.URI)) {
       if (label && el.textContent != label) {
         el.textContent = label;
@@ -589,27 +617,61 @@ class EnhancerMailkarten {
   // Adressmenü im Mailkopf (Klick auf Absender, An, Cc): „Search for <Name>“
   // wie Apple Mail, sucht wie „Search“ am Kontakt alle Mails von und an diese
   // Adresse über alle Postfächer im Mail-Space. Steht unter den
-  // Kontakt-Einträgen; Thunderbirds Einträge bleiben unverändert
+  // Kontakt-Einträgen; bei aktivem CardBook werden auch Karten in der
+  // Konversationsansicht an CardBook angebunden
   hookAddressSearch(doc) {
     const win = doc?.defaultView;
     const popup = doc?.getElementById("emailAddressPopup");
     if (!win || !popup || doc.getElementById("mcSearchAddressItem")) {
       return;
     }
+    CardBookBridge.attachMessageWindow(win);
     const item = doc.createXULElement("menuitem");
     item.id = "mcSearchAddressItem";
     item.className = "menuitem-iconic";
+    const cbItem = doc.createXULElement("menuitem");
+    cbItem.id = "mcCardBookAddressItem";
+    cbItem.className = "menuitem-iconic";
+    cbItem.hidden = true;
     const anchor = doc.getElementById("sendMailToItem");
+    popup.insertBefore(cbItem, anchor?.parentNode == popup ? anchor : null);
     popup.insertBefore(item, anchor?.parentNode == popup ? anchor : null);
+    const TB_AB_ITEMS = ["addToAddressBookItem", "editContactItem", "viewContactItem"];
     const showing = event => {
       if (event.target != popup) {
         return;
+      }
+      if (CardBookBridge.active) {
+        CardBookBridge.attachMessageWindow(win);
       }
       const field = popup.headerField;
       const email = field?.emailAddress || "";
       const name = (field?.displayName || "").trim().replace(/^"?(.*?)"?\s*<[^<>\s]+@[^<>\s]+>$/, "$1").trim();
       item.hidden = !email;
       item.setAttribute("label", tr("Search for “{name}”", { name: name || email }));
+      // Wenn CardBook aktiv ist, dessen eigenes Adressmenü aber hier nicht greift
+      // (z. B. älteres CardBook oder Konversationskarte), eigenen Eintrag zeigen
+      const hasNativeCb = !!popup.querySelector(`[data-headeraddressmenus="${CardBookBridge.ID}"]:not([hidden])`);
+      const showFallback = CardBookBridge.active && !!email && !hasNativeCb;
+      cbItem.hidden = !showFallback;
+      cbItem._mcPerson = showFallback ? { email, name } : null;
+      if (showFallback) {
+        for (const id of TB_AB_ITEMS) {
+          const el = doc.getElementById(id);
+          if (el) {
+            el.hidden = true;
+          }
+        }
+        const cached = CardBookBridge.peek(email);
+        cbItem.setAttribute("label", tr(cached?.found ? "Edit Contact in CardBook…" : "Add to CardBook…"));
+        if (cached === undefined) {
+          CardBookBridge.lookup(email).then(cb => {
+            if (!cbItem.hidden && cbItem._mcPerson?.email == email) {
+              cbItem.setAttribute("label", tr(cb?.found ? "Edit Contact in CardBook…" : "Add to CardBook…"));
+            }
+          });
+        }
+      }
     };
     const command = event => {
       event.stopPropagation();
@@ -627,11 +689,25 @@ class EnhancerMailkarten {
         this.contactMailSearch(top, email);
       }
     };
+    const cbCommand = event => {
+      event.stopPropagation();
+      const person = cbItem._mcPerson;
+      if (!person?.email) {
+        return;
+      }
+      if (CardBookBridge.peek(person.email)?.found) {
+        CardBookBridge.openContact(person, win);
+      } else {
+        CardBookBridge.addContact(person, win);
+      }
+    };
     popup.addEventListener("popupshowing", showing);
     item.addEventListener("command", command);
+    cbItem.addEventListener("command", cbCommand);
     this.addWinRestorer(win, () => {
       popup.removeEventListener("popupshowing", showing);
       item.remove();
+      cbItem.remove();
     });
   }
 
@@ -1325,6 +1401,24 @@ class EnhancerMailkarten {
         // bei eigenen Adressen (mehrere Identitäten, kein Kontakt) schreibt
         // Thunderbird „Name <Adresse>“ – davon nur den Namen
         let name = (li.displayName || "").trim().replace(/^"?(.*?)"?\s*<[^<>\s]+@[^<>\s]+>$/, "$1").trim();
+        if (CardBookBridge.active && email) {
+          const cbName = (li.headerContactsInfo?.found && li.headerContactsInfo.displayName)
+            || CardBookBridge.peek(email)?.displayName || "";
+          if (cbName) {
+            name = cbName;
+          } else if (CardBookBridge.peek(email) === undefined) {
+            CardBookBridge.lookup(email).then(cb => {
+              if (!cb?.displayName || li.emailAddress != email) {
+                return;
+              }
+              for (const el of [li.querySelector(".recipient-single-line"), li.querySelector(".recipient-multi-line-name")]) {
+                if (el && el.textContent != cb.displayName) {
+                  el.textContent = cb.displayName;
+                }
+              }
+            });
+          }
+        }
         if (email && li.id.startsWith("fromRecipient")) {
           name = senderLabel(name, email.toLowerCase());
         }
@@ -1892,7 +1986,7 @@ class EnhancerMailkarten {
     const { name = "", email = "" } = personsFor(hdr, outgoing)[0] || {};
 
     avatar.dataset.email = email;
-    const initials = initialsFor(name, email);
+    const initials = () => initialsFor((CardBookBridge.active && CardBookBridge.peek(email)?.displayName) || name, email);
     const show = result => {
       if (avatar.dataset.email != email) {
         return; // Zeile wurde inzwischen für eine andere Nachricht verwendet
@@ -1912,7 +2006,7 @@ class EnhancerMailkarten {
         avatar.classList.toggle("mc-small", !!result.small);
       } else {
         avatar.classList.remove("mc-has-img", "mc-small");
-        avatar.textContent = initials;
+        avatar.textContent = initials();
       }
     };
 

@@ -9335,12 +9335,24 @@ class CardEnhancer {
     this.restorers.push(restoreAddonMenuOrder);
     const onPhotos = () => this.avatars.byEmail.clear(); // neue Fotos beim nächsten Anzeigen nutzen
     MacPhotos.listeners.add(onPhotos);
+    const onCardBook = () => {
+      this.avatars.byEmail.clear();
+      for (const win of this.windows) {
+        try {
+          win.threadTree?.invalidate?.();
+        } catch {}
+      }
+    };
+    CardBookBridge.listeners.add(onCardBook);
+    CardBookBridge.start();
     const t1 = setTimeout(() => MacPhotos.sync(), 20000);
     const t2 = setInterval(() => MacPhotos.sync(), 3600 * 1000);
     this.restorers.push(() => {
       clearTimeout(t1);
       clearInterval(t2);
       MacPhotos.listeners.delete(onPhotos);
+      CardBookBridge.listeners.delete(onCardBook);
+      CardBookBridge.stop();
     });
     this.syncGmailLabels();
     // Thunderbird lädt die Mailansicht (about:3pane) beim Start oft erst,
@@ -16760,6 +16772,7 @@ class CardEnhancer {
       hookMarkTags();
       UpdateNote.hook(w, this.restorers);
       FifthSpace.attach(w, this.restorers);
+      CardBookSpace.attach(w, this.restorers);
       hookLooseTabs(w, this.restorers);
       hookTodayToggle();
       hookSplitterReset(w.document);
@@ -17086,6 +17099,18 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
           }
           return readSetting(spec);
         },
+        async cardBookResponse(id, result, error) {
+          CardBookBridge.resolveExternal(id, result, error);
+        },
+        onCardBookRequest: new ExtensionCommon.EventManager({
+          context,
+          name: "mailCards.onCardBookRequest",
+          register(fire) {
+            const handler = req => fire.async(req);
+            CardBookBridge.requestHandlers.add(handler);
+            return () => CardBookBridge.requestHandlers.delete(handler);
+          },
+        }).api(),
         async start(options) {
           extensionRoot ||= context.extension.rootURI;
           extensionVersion ||= context.extension.version;
