@@ -8,7 +8,7 @@
     "gecko": {
       "id": "mail-cards@sebastian.local",
       "strict_min_version": "153.0",
-      "update_url": "https://raw.githubusercontent.com/sruf79/halo-spaces/main/updates.json"
+      "update_url": "https://raw.githubusercontent.com/xuefengze/halo-spaces/main/updates.json"
     }
   },
   "background": {
