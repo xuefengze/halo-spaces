@@ -3293,6 +3293,11 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   min-width: min(160px, var(--mc-search-fit, 160px), var(--mc-search-lock, 160px)) !important;
 }
 
+/* Im Mail-Bereich übernimmt #mcSearchBar über Liste + Inhalt die Suche */
+:root[mc-mail] #unifiedToolbarContent > li[item-id="search-bar"] {
+  display: none !important;
+}
+
 /* Thunderbird gibt dem Suchfeld innen 5em Mindestbreite – sonst bliebe es
    bei rund 80 px stehen und Knöpfe müssten weichen, bevor es zur Lupe wird */
 #unifiedToolbarContent > li[item-id="search-bar"] :is(.search-bar, global-search-bar) {
