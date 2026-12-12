@@ -63,29 +63,31 @@ class EnhancerMailkarten {
 #threadTree tr[is="thread-card"] .mc-avatar { display: none !important; }
 #threadTree { --mc-status-top: 7px; }`) + `
 body.layout-vertical:has(> #mcSearchBar:not([hidden])) {
-  grid-template:
-    "folders folderPaneSplitter mcSearch mcSearch mcSearch" auto
-    "folders folderPaneSplitter threads messagePaneSplitter message" minmax(0, 1fr)
-    / minmax(auto, var(--folderPaneSplitter-width)) min-content minmax(auto, var(--messagePaneSplitter-width)) min-content minmax(auto, 1fr) !important;
+  grid-template-areas:
+    "folders folderPaneSplitter mcSearch mcSearch mcSearch"
+    "folders folderPaneSplitter threads messagePaneSplitter message" !important;
+  grid-template-rows: auto minmax(0, 1fr) !important;
 }
 body.layout-classic:has(> #mcSearchBar:not([hidden])) {
-  grid-template:
-    "folders folderPaneSplitter mcSearch" auto
-    "folders folderPaneSplitter threads" minmax(auto, var(--messagePaneSplitter-height))
-    "folders folderPaneSplitter messagePaneSplitter" min-content
-    "folders folderPaneSplitter message" minmax(0, 1fr)
-    / minmax(auto, var(--folderPaneSplitter-width)) min-content minmax(auto, 1fr) !important;
+  grid-template-areas:
+    "folders folderPaneSplitter mcSearch"
+    "folders folderPaneSplitter threads"
+    "folders folderPaneSplitter messagePaneSplitter"
+    "folders folderPaneSplitter message" !important;
+  grid-template-rows: auto minmax(auto, var(--messagePaneSplitter-height)) min-content minmax(0, 1fr) !important;
 }
 body.layout-wide:has(> #mcSearchBar:not([hidden])) {
-  grid-template:
-    "folders folderPaneSplitter mcSearch" auto
-    "folders folderPaneSplitter threads" minmax(auto, var(--messagePaneSplitter-height))
-    "messagePaneSplitter messagePaneSplitter messagePaneSplitter" min-content
-    "message message message" minmax(0, 1fr)
-    / minmax(auto, var(--folderPaneSplitter-width)) min-content minmax(auto, 1fr) !important;
+  grid-template-areas:
+    "folders folderPaneSplitter mcSearch"
+    "folders folderPaneSplitter threads"
+    "messagePaneSplitter messagePaneSplitter messagePaneSplitter"
+    "message message message" !important;
+  grid-template-rows: auto minmax(auto, var(--messagePaneSplitter-height)) min-content minmax(0, 1fr) !important;
 }
 #mcSearchBar {
   grid-area: mcSearch;
+  width: 0;
+  min-width: 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -96,7 +98,6 @@ body.layout-wide:has(> #mcSearchBar:not([hidden])) {
   font: 400 calc(12px * var(--mt-font-scale, 1)) -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   color: var(--mt-text, CanvasText);
   z-index: 20;
-  min-width: 0;
   box-sizing: border-box;
 }
 #mcSearchBar .mc-sb-field {
@@ -106,8 +107,8 @@ body.layout-wide:has(> #mcSearchBar:not([hidden])) {
   gap: 5px;
   min-width: 0;
 }
-#mcSearchBar .mc-sb-person { flex: 1 1 150px; max-width: 240px; }
-#mcSearchBar .mc-sb-text { flex: 1.4 1 170px; }
+#mcSearchBar .mc-sb-person { flex: 1 1 140px; max-width: 230px; }
+#mcSearchBar .mc-sb-text { flex: 1.4 1 160px; }
 #mcSearchBar .mc-sb-date { flex: 0 1 auto; }
 #mcSearchBar .mc-sb-label {
   color: var(--mt-text-secondary, GrayText);
@@ -115,11 +116,19 @@ body.layout-wide:has(> #mcSearchBar:not([hidden])) {
   flex-shrink: 0;
   font-size: calc(11.5px * var(--mt-font-scale, 1));
 }
-#mcSearchBar .mc-sb-input {
+#mcSearchBar .mc-sb-box {
+  position: relative;
+  display: flex;
+  align-items: center;
   flex: 1 1 auto;
   min-width: 0;
+}
+#mcSearchBar .mc-sb-input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
   height: 26px;
-  padding: 0 8px;
+  padding: 0 22px 0 8px;
   border-radius: 6px;
   border: 1px solid var(--mt-pane-line, color-mix(in srgb, currentColor 14%, transparent));
   background: var(--mt-control, color-mix(in srgb, currentColor 5%, transparent));
@@ -136,10 +145,54 @@ body.layout-wide:has(> #mcSearchBar:not([hidden])) {
 #mcSearchBar .mc-sb-field.mc-sb-picked .mc-sb-input {
   border-color: color-mix(in srgb, AccentColor 55%, transparent);
 }
-#mcSearchBar .mc-sb-date-input {
+#mcSearchBar .mc-sb-x {
+  position: absolute;
+  inset-inline-end: 4px;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 18%, transparent);
+  color: var(--mt-window, Canvas);
+  font: 600 11px/1 system-ui, sans-serif;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+}
+#mcSearchBar .mc-sb-x[hidden] { display: none; }
+#mcSearchBar .mc-sb-x:hover { background: color-mix(in srgb, currentColor 32%, transparent); }
+#mcSearchBar .mc-sb-date-box {
   flex: 0 0 auto;
-  width: 118px;
-  padding: 0 5px;
+  width: 120px;
+}
+#mcSearchBar .mc-sb-date-input {
+  padding: 0 40px 0 7px;
+  font-variant-numeric: tabular-nums;
+}
+#mcSearchBar .mc-sb-date-box .mc-sb-x {
+  inset-inline-end: 22px;
+}
+#mcSearchBar .mc-sb-cal-btn {
+  position: absolute;
+  inset-inline-end: 3px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--mt-text-secondary, GrayText);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  cursor: default;
+}
+#mcSearchBar .mc-sb-cal-btn:hover {
+  background: var(--mt-control-hover, color-mix(in srgb, currentColor 12%, transparent));
+  color: var(--mt-text, CanvasText);
 }
 #mcSearchBar .mc-sb-date-sep {
   color: var(--mt-text-secondary, GrayText);
@@ -213,6 +266,101 @@ body.layout-wide:has(> #mcSearchBar:not([hidden])) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+#mcSearchBar .mc-sb-cal {
+  position: absolute;
+  top: calc(100% + 4px);
+  inset-inline-end: 0;
+  width: 224px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--mt-pane-line, color-mix(in srgb, currentColor 14%, transparent));
+  background: var(--mt-window, Menu);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  z-index: 70;
+  user-select: none;
+}
+#mcSearchBar .mc-sb-cal-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+#mcSearchBar .mc-sb-cal-title {
+  font-weight: 600;
+  font-size: 12px;
+}
+#mcSearchBar .mc-sb-cal-nav {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: default;
+  font-size: 14px;
+  line-height: 1;
+}
+#mcSearchBar .mc-sb-cal-nav:hover {
+  background: var(--mt-control-hover, color-mix(in srgb, currentColor 12%, transparent));
+}
+#mcSearchBar .mc-sb-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  text-align: center;
+}
+#mcSearchBar .mc-sb-cal-dow {
+  font-size: 10.5px;
+  color: var(--mt-text-secondary, GrayText);
+  padding: 2px 0;
+}
+#mcSearchBar .mc-sb-cal-day {
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11.5px;
+  cursor: default;
+}
+#mcSearchBar .mc-sb-cal-day:hover {
+  background: var(--mt-control-hover, color-mix(in srgb, currentColor 12%, transparent));
+}
+#mcSearchBar .mc-sb-cal-day.mc-sb-out { opacity: 0.35; }
+#mcSearchBar .mc-sb-cal-day.mc-sb-today {
+  box-shadow: inset 0 0 0 1px AccentColor;
+  font-weight: 600;
+}
+#mcSearchBar .mc-sb-cal-day.mc-sb-sel {
+  background: AccentColor;
+  color: AccentColorText;
+  font-weight: 600;
+}
+#mcSearchBar .mc-sb-cal-quick {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--mt-pane-line, color-mix(in srgb, currentColor 10%, transparent));
+}
+#mcSearchBar .mc-sb-cal-qbtn {
+  flex: 1;
+  height: 22px;
+  padding: 0 4px;
+  border: none;
+  border-radius: 6px;
+  background: var(--mt-control, color-mix(in srgb, currentColor 6%, transparent));
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  cursor: default;
+}
+#mcSearchBar .mc-sb-cal-qbtn:hover {
+  background: var(--mt-control-hover, color-mix(in srgb, currentColor 13%, transparent));
 }`;
   }
 
@@ -1021,8 +1169,20 @@ body.layout-wide:has(> #mcSearchBar:not([hidden])) {
   // Kopfzeilen liest es nicht noch einmal von der Platte. Pausiert beim
   // Scrollen wie jede Suche (hookSearchPause); ein neuer Begriff oder ein
   // Ordnerwechsel startet wieder mit Stufe eins (mailSearch).
+  expandSearchGroups(win) {
+    try {
+      const page = win?.wrappedJSObject || win;
+      if (this.isSearchFolder(win?.gFolder) && page?.gViewWrapper?.showGroupedBySort && page.gDBView) {
+        page.gDBView.doCommand(Ci.nsMsgViewCommandType.expandAll);
+      }
+    } catch {}
+  }
+
   hookSearchStages(win) {
-    const onLoaded = () => win.setTimeout(() => this.searchStageDone(win), 0);
+    const onLoaded = () => win.setTimeout(() => {
+      this.expandSearchGroups(win);
+      this.searchStageDone(win);
+    }, 0);
     win.addEventListener("allMessagesLoaded", onLoaded);
     this.addWinRestorer(win, () => {
       win.removeEventListener("allMessagesLoaded", onLoaded);
@@ -1044,6 +1204,7 @@ body.layout-wide:has(> #mcSearchBar:not([hidden])) {
     const ms = Date.now() - run.start;
     if (run.stage == "body") {
       log("search: body done", ms, "ms,", page.gDBView?.rowCount, "hits");
+      this.expandSearchGroups(win);
       this.searchRun = null;
       root.removeAttribute("mc-search-stage");
       return;

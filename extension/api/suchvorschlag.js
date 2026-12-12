@@ -690,44 +690,98 @@ class EnhancerSuchvorschlag {
       dateFrom: "", dateTo: "",
     };
 
-    const mkField = (cls, labelText, inputType, placeholder) => {
+    const mkClear = (input, onClear) => {
+      const btn = doc.createElement("button");
+      btn.type = "button";
+      btn.className = "mc-sb-x";
+      btn.textContent = "×";
+      btn.tabIndex = -1;
+      btn.hidden = true;
+      btn.addEventListener("mousedown", e => e.preventDefault());
+      btn.addEventListener("click", e => {
+        e.stopPropagation();
+        input.value = "";
+        btn.hidden = true;
+        onClear();
+      });
+      return btn;
+    };
+
+    const mkField = (cls, labelText, placeholder, onClear) => {
       const wrap = doc.createElement("div");
       wrap.className = `mc-sb-field ${cls}`;
       const lbl = doc.createElement("span");
       lbl.className = "mc-sb-label";
       lbl.textContent = labelText;
+      const box = doc.createElement("div");
+      box.className = "mc-sb-box";
       const input = doc.createElement("input");
-      input.type = inputType;
+      input.type = "text";
       input.className = "mc-sb-input";
       if (placeholder) {
         input.placeholder = placeholder;
       }
       input.autocomplete = "off";
-      wrap.append(lbl, input);
-      return { wrap, input };
+      const x = mkClear(input, onClear);
+      box.append(input, x);
+      wrap.append(lbl, box);
+      return { wrap, box, input, x };
     };
 
-    const fromF = mkField("mc-sb-person", tr("From"), "text", tr("Sender or contact…"));
-    const toF = mkField("mc-sb-person", tr("To"), "text", tr("Recipient or contact…"));
-    const textF = mkField("mc-sb-text", tr("Subject / Body"), "text", tr("Keywords…"));
+    let runSearch = () => {};
+
+    const fromF = mkField("mc-sb-person", tr("From"), tr("Sender or contact…"), () => {
+      state.fromAddresses = null;
+      fromF.wrap.classList.remove("mc-sb-picked");
+      fromF.input.title = "";
+      runSearch();
+    });
+    const toF = mkField("mc-sb-person", tr("To"), tr("Recipient or contact…"), () => {
+      state.toAddresses = null;
+      toF.wrap.classList.remove("mc-sb-picked");
+      toF.input.title = "";
+      runSearch();
+    });
+    const textF = mkField("mc-sb-text", tr("Subject / Body"), tr("Keywords…"), () => runSearch());
 
     const dateWrap = doc.createElement("div");
     dateWrap.className = "mc-sb-field mc-sb-date";
     const dateLbl = doc.createElement("span");
     dateLbl.className = "mc-sb-label";
     dateLbl.textContent = tr("Date");
-    const dateFrom = doc.createElement("input");
-    dateFrom.type = "date";
-    dateFrom.className = "mc-sb-input mc-sb-date-input";
-    dateFrom.title = tr("From date");
+
+    const mkDateInput = title => {
+      const box = doc.createElement("div");
+      box.className = "mc-sb-box mc-sb-date-box";
+      const input = doc.createElement("input");
+      input.type = "text";
+      input.className = "mc-sb-input mc-sb-date-input";
+      input.placeholder = "YYYY-MM-DD";
+      input.title = title;
+      input.autocomplete = "off";
+      const x = mkClear(input, () => runSearch());
+      const calBtn = doc.createElement("button");
+      calBtn.type = "button";
+      calBtn.className = "mc-sb-cal-btn";
+      calBtn.textContent = "▾";
+      calBtn.title = title;
+      calBtn.tabIndex = -1;
+      box.append(input, x, calBtn);
+      return { box, input, x, calBtn };
+    };
+
+    const dFrom = mkDateInput(tr("From date"));
     const dateSep = doc.createElement("span");
     dateSep.className = "mc-sb-date-sep";
     dateSep.textContent = "–";
-    const dateTo = doc.createElement("input");
-    dateTo.type = "date";
-    dateTo.className = "mc-sb-input mc-sb-date-input";
-    dateTo.title = tr("To date");
-    dateWrap.append(dateLbl, dateFrom, dateSep, dateTo);
+    const dTo = mkDateInput(tr("To date"));
+
+    // Eigener Kalender-Popover (natives <input type="date"> öffnet im
+    // Chrome-Dokument about:3pane keinen Kalender)
+    const calPop = doc.createElement("div");
+    calPop.className = "mc-sb-cal";
+    calPop.hidden = true;
+    dateWrap.append(dateLbl, dFrom.box, dateSep, dTo.box, calPop);
 
     const actions = doc.createElement("div");
     actions.className = "mc-sb-actions";
@@ -745,19 +799,35 @@ class EnhancerSuchvorschlag {
     bar.append(fromF.wrap, toF.wrap, textF.wrap, dateWrap, actions);
     body.prepend(bar);
 
-    const hasAny = () => Boolean(
-      fromF.input.value.trim() || toF.input.value.trim() || textF.input.value.trim() || dateFrom.value || dateTo.value
-    );
-    const syncClear = () => {
-      clearBtn.hidden = !hasAny();
+    const fmtISO = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const parseISO = s => {
+      const m = String(s || "").trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!m) {
+        return null;
+      }
+      const dt = new Date(+m[1], +m[2] - 1, +m[3]);
+      return dt.getFullYear() == +m[1] && dt.getMonth() == +m[2] - 1 && dt.getDate() == +m[3] ? dt : null;
     };
 
-    const runSearch = () => {
+    const syncClear = () => {
+      fromF.x.hidden = !fromF.input.value;
+      toF.x.hidden = !toF.input.value;
+      textF.x.hidden = !textF.input.value;
+      dFrom.x.hidden = !dFrom.input.value;
+      dTo.x.hidden = !dTo.input.value;
+      clearBtn.hidden = !(
+        fromF.input.value.trim() || toF.input.value.trim() || textF.input.value.trim() || dFrom.input.value.trim() || dTo.input.value.trim()
+      );
+    };
+
+    const hasAny = () => !clearBtn.hidden;
+
+    runSearch = () => {
       state.from = fromF.input.value;
       state.to = toF.input.value;
       state.text = textF.input.value;
-      state.dateFrom = dateFrom.value;
-      state.dateTo = dateTo.value;
+      state.dateFrom = dFrom.input.value.trim();
+      state.dateTo = dTo.input.value.trim();
       syncClear();
       const filters = searchBarFilters(state);
       const top = win.browsingContext?.topChromeWindow;
@@ -773,14 +843,162 @@ class EnhancerSuchvorschlag {
       fromF.input.value = "";
       toF.input.value = "";
       textF.input.value = "";
-      dateFrom.value = "";
-      dateTo.value = "";
+      dFrom.input.value = "";
+      dTo.input.value = "";
       state.fromAddresses = null;
       state.toAddresses = null;
       fromF.wrap.classList.remove("mc-sb-picked");
       toF.wrap.classList.remove("mc-sb-picked");
+      fromF.input.title = "";
+      toF.input.title = "";
+      calPop.hidden = true;
       runSearch();
     };
+
+    // Kalender-Popover steuern
+    let calTarget = null;
+    let calYear = 0;
+    let calMonth = 0;
+    const renderCal = () => {
+      calPop.replaceChildren();
+      const hdr = doc.createElement("div");
+      hdr.className = "mc-sb-cal-hdr";
+      const prev = doc.createElement("button");
+      prev.type = "button";
+      prev.className = "mc-sb-cal-nav";
+      prev.textContent = "‹";
+      prev.addEventListener("click", e => {
+        e.stopPropagation();
+        if (--calMonth < 0) {
+          calMonth = 11;
+          calYear--;
+        }
+        renderCal();
+      });
+      const title = doc.createElement("span");
+      title.className = "mc-sb-cal-title";
+      title.textContent = `${calYear}-${String(calMonth + 1).padStart(2, "0")}`;
+      const next = doc.createElement("button");
+      next.type = "button";
+      next.className = "mc-sb-cal-nav";
+      next.textContent = "›";
+      next.addEventListener("click", e => {
+        e.stopPropagation();
+        if (++calMonth > 11) {
+          calMonth = 0;
+          calYear++;
+        }
+        renderCal();
+      });
+      hdr.append(prev, title, next);
+
+      const grid = doc.createElement("div");
+      grid.className = "mc-sb-cal-grid";
+      const dows = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+      for (const dw of dows) {
+        const el = doc.createElement("span");
+        el.className = "mc-sb-cal-dow";
+        el.textContent = dw;
+        grid.appendChild(el);
+      }
+      const first = new Date(calYear, calMonth, 1);
+      const offset = (first.getDay() + 6) % 7; // Montag = 0
+      const start = new Date(calYear, calMonth, 1 - offset);
+      const todayISO = fmtISO(new Date());
+      const selISO = calTarget?.input.value.trim() || "";
+      for (let i = 0; i < 42; i++) {
+        const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+        const iso = fmtISO(d);
+        const btn = doc.createElement("button");
+        btn.type = "button";
+        btn.className = "mc-sb-cal-day";
+        if (d.getMonth() != calMonth) {
+          btn.classList.add("mc-sb-out");
+        }
+        if (iso == todayISO) {
+          btn.classList.add("mc-sb-today");
+        }
+        if (iso == selISO) {
+          btn.classList.add("mc-sb-sel");
+        }
+        btn.textContent = String(d.getDate());
+        btn.addEventListener("click", e => {
+          e.stopPropagation();
+          if (calTarget) {
+            calTarget.input.value = iso;
+          }
+          calPop.hidden = true;
+          runSearch();
+        });
+        grid.appendChild(btn);
+      }
+
+      const quick = doc.createElement("div");
+      quick.className = "mc-sb-cal-quick";
+      const addQuick = (label, days) => {
+        const b = doc.createElement("button");
+        b.type = "button";
+        b.className = "mc-sb-cal-qbtn";
+        b.textContent = label;
+        b.addEventListener("click", e => {
+          e.stopPropagation();
+          const now = new Date();
+          const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days);
+          dFrom.input.value = fmtISO(from);
+          dTo.input.value = fmtISO(now);
+          calPop.hidden = true;
+          runSearch();
+        });
+        quick.appendChild(b);
+      };
+      addQuick(tr("Today"), 0);
+      addQuick("7d", 6);
+      addQuick("30d", 29);
+
+      calPop.append(hdr, grid, quick);
+    };
+
+    const openCal = target => {
+      if (!calPop.hidden && calTarget === target) {
+        calPop.hidden = true;
+        return;
+      }
+      calTarget = target;
+      const base = parseISO(target.input.value) || new Date();
+      calYear = base.getFullYear();
+      calMonth = base.getMonth();
+      renderCal();
+      calPop.hidden = false;
+    };
+
+    for (const df of [dFrom, dTo]) {
+      df.calBtn.addEventListener("mousedown", e => e.preventDefault());
+      df.calBtn.addEventListener("click", e => {
+        e.stopPropagation();
+        openCal(df);
+      });
+      df.input.addEventListener("input", syncClear);
+      df.input.addEventListener("keydown", e => {
+        if (e.key == "Enter") {
+          e.preventDefault();
+          calPop.hidden = true;
+          runSearch();
+        } else if (e.key == "Escape") {
+          e.preventDefault();
+          if (!calPop.hidden) {
+            calPop.hidden = true;
+          } else if (hasAny()) {
+            clearAll();
+          }
+        }
+      });
+    }
+    const onDocDown = e => {
+      if (!calPop.hidden && !dateWrap.contains(e.target)) {
+        calPop.hidden = true;
+      }
+    };
+    doc.addEventListener("mousedown", onDocDown);
 
     // Kontakt-Vorschläge (CardBook oder Thunderbird-Adressbuch) für Absender / Empfänger
     const wirePerson = (field, addrKey, wrap, input) => {
@@ -862,7 +1080,6 @@ class EnhancerSuchvorschlag {
           if (id != reqId || doc.activeElement != input) {
             return;
           }
-          // nach Kontakt gruppieren (mehrere Adressen desselben Kontakts in eine Zeile)
           const grouped = [];
           const byCard = new Map();
           const seenAddr = new Set();
@@ -948,12 +1165,11 @@ class EnhancerSuchvorschlag {
     };
     textF.input.addEventListener("input", onTextInput);
     textF.input.addEventListener("keydown", onTextKey);
-    dateFrom.addEventListener("change", runSearch);
-    dateTo.addEventListener("change", runSearch);
     searchBtn.addEventListener("click", runSearch);
     clearBtn.addEventListener("click", clearAll);
 
     this.addWinRestorer(win, () => {
+      doc.removeEventListener("mousedown", onDocDown);
       stopFrom();
       stopTo();
       bar.remove();
