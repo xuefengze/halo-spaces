@@ -38,10 +38,24 @@
     }
   }
 
+  #wdw_cardEdition,
   #wdw_cardEditionBody {
     background-color: var(--mt-window) !important;
     color: var(--mt-text) !important;
     margin: 0 !important;
+    overflow-x: clip !important;
+  }
+
+  /* overflow: clip statt hidden – verhindert, dass Fokus-Scrollen (z. B. beim
+     Wählen einer Kategorie) den gesamten Inhalt nach links verschiebt;
+     minmax(0, 1fr) verhindert, dass das Grid über die Fensterbreite wächst */
+  #wdw_cardEdition #zoomWrapper {
+    overflow: clip !important;
+  }
+
+  #wdw_cardEdition #zoomContainer.grid-container-2 {
+    grid-template-columns: minmax(0, 1fr) !important;
+    overflow-x: clip !important;
   }
 
   /* Reiterleiste oben: Luft an den Seiten, Akzentlinie unter dem aktiven Reiter */
@@ -51,6 +65,8 @@
     border-bottom: 1px solid var(--mt-border) !important;
     margin-block-end: 0 !important;
     background-color: var(--mt-window) !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
   }
 
   #wdw_cardEdition .cardbookContactButtons {
@@ -70,7 +86,8 @@
      Kategorie-Tags die ganze Ansicht nach links und rechts) */
   #wdw_cardEdition #zoomContainer > .body-container {
     align-items: stretch !important;
-    overflow-x: hidden !important;
+    overflow-x: clip !important;
+    overflow-y: auto !important;
     min-width: 0 !important;
     width: 100% !important;
     box-sizing: border-box !important;
