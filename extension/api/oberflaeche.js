@@ -1447,6 +1447,16 @@ class EnhancerOberflaeche {
           const shift = rectOf(status).left - rectOf(row).left;
           setVar(status, "--mc-sidebar-right", `${Math.max(0, Math.round(right - shift))}px`);
         }
+        // Suchleiste oben: exakt über Mailliste + Mailinhalt (links ab Ordnerliste, rechts vor Today-Pane)
+        const sb = top.document.getElementById("mcSearchBar");
+        if (sb) {
+          const sbRect = rectOf(sb);
+          const brRect = rectOf(browserEl);
+          const leftInset = fr.width ? Math.max(0, Math.round(brRect.left + fr.right - sbRect.left)) : 0;
+          const rightInset = brRect.width && sbRect.width ? Math.max(0, Math.round(sbRect.right - brRect.right)) : 0;
+          setVar(sb, "--mc-sb-left", `${leftInset}px`);
+          setVar(sb, "--mc-sb-right", `${rightInset}px`);
+        }
       }
     };
     this.offsetUpdaters ??= new Set();

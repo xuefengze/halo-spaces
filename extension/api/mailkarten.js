@@ -493,9 +493,16 @@ class EnhancerMailkarten {
         add(A.Date, O.Is, v => (v.date = date.getTime() * 1000));
       }
     }
-    // eine Person mit mehreren Adressen: ODER-Gruppe ihrer Adressen
+    // eine Person mit mehreren Adressen: ODER-Gruppe ihrer Adressen;
+    // Betreff/Text: ODER-Gruppe über Subject und Body; Datum: IsAfter / IsBefore
     for (const spec of searchFilterSpecs(filters)) {
-      (spec.values || [spec.value]).forEach((value, i) => add(A[spec.attrib], O.Contains, v => (v.str = value), i == 0));
+      if (spec.dateMs != null) {
+        add(A.Date, O[spec.op], v => (v.date = spec.dateMs * 1000), true);
+      } else if (spec.attribs) {
+        spec.attribs.forEach((attrib, i) => add(A[attrib], O.Contains, v => (v.str = spec.value), i == 0));
+      } else {
+        (spec.values || [spec.value]).forEach((value, i) => add(A[spec.attrib], O.Contains, v => (v.str = value), i == 0));
+      }
     }
     searchGroupTerms(terms);
     return terms;
@@ -741,7 +748,7 @@ class EnhancerMailkarten {
       // alle Postfächer des Suchordners gemeinsam)
       // ohne freien Text oder mit „Message contains“ gibt es keine schnelle
       // erste Stufe nur über die Kopfzeilen
-      const body = seeded > 0 || !term || searchFilterSpecs(this.mailSearchFilters).some(s => s.attrib == "Body");
+      const body = seeded > 0 || !term || searchFilterSpecs(this.mailSearchFilters).some(s => s.attrib == "Body" || s.attribs?.includes("Body"));
       wrapper.searchTerms = this.searchTerms(wrapper.searchTermsSession, term, body);
       wrapper.onlineSearch = false;
       MailServices.accounts.saveVirtualFolders();
@@ -862,8 +869,20 @@ class EnhancerMailkarten {
   // Kopfzeilen liest es nicht noch einmal von der Platte. Pausiert beim
   // Scrollen wie jede Suche (hookSearchPause); ein neuer Begriff oder ein
   // Ordnerwechsel startet wieder mit Stufe eins (mailSearch).
+  expandSearchGroups(win) {
+    try {
+      const page = win?.wrappedJSObject || win;
+      if (this.isSearchFolder(win?.gFolder) && page?.gViewWrapper?.showGroupedBySort && page.gDBView) {
+        page.gDBView.doCommand(Ci.nsMsgViewCommandType.expandAll);
+      }
+    } catch {}
+  }
+
   hookSearchStages(win) {
-    const onLoaded = () => win.setTimeout(() => this.searchStageDone(win), 0);
+    const onLoaded = () => win.setTimeout(() => {
+      this.expandSearchGroups(win);
+      this.searchStageDone(win);
+    }, 0);
     win.addEventListener("allMessagesLoaded", onLoaded);
     this.addWinRestorer(win, () => {
       win.removeEventListener("allMessagesLoaded", onLoaded);
@@ -885,6 +904,7 @@ class EnhancerMailkarten {
     const ms = Date.now() - run.start;
     if (run.stage == "body") {
       log("search: body done", ms, "ms,", page.gDBView?.rowCount, "hits");
+      this.expandSearchGroups(win);
       this.searchRun = null;
       root.removeAttribute("mc-search-stage");
       return;

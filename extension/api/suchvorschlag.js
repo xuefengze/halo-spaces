@@ -111,6 +111,17 @@ function searchRecentAdd(list, text, max = SEARCH_RECENT_MAX) {
 function searchFilterSpecs(filters) {
   const specs = [];
   for (const f of filters || []) {
+    if (f?.kind == "subjectOrBody") {
+      const value = (typeof f.value == "string" ? f.value : "").trim();
+      if (value) {
+        specs.push({ attribs: ["Subject", "Body"], value });
+      }
+      continue;
+    }
+    if ((f?.kind == "dateFrom" || f?.kind == "dateTo") && Number.isFinite(f.dateMs)) {
+      specs.push({ attrib: "Date", op: f.kind == "dateFrom" ? "IsAfter" : "IsBefore", dateMs: f.dateMs });
+      continue;
+    }
     const attrib = f?.kind == "person" ? (SEARCH_PERSON_FIELDS[f.field] || SEARCH_PERSON_FIELDS.from).attrib
       : SEARCH_FILTER_KINDS[f?.kind]?.attrib;
     const values = [];
@@ -125,6 +136,45 @@ function searchFilterSpecs(filters) {
     }
   }
   return specs;
+}
+
+// Bedingungen aus der mehrteiligen Suchleiste über Liste + Inhalt:
+// leere Felder werden weggelassen, Wörter in Betreff/Text einzeln mit UND
+function searchBarFilters({ from = "", fromAddresses = null, to = "", toAddresses = null, text = "", dateFrom = "", dateTo = "" } = {}) {
+  const out = [];
+  const pushPerson = (field, raw, addresses) => {
+    const addrs = Array.isArray(addresses) ? addresses.map(a => String(a || "").trim()).filter(Boolean) : [];
+    const val = String(raw || "").trim();
+    if (addrs.length) {
+      out.push({ kind: "person", field, value: addrs[0], addresses: addrs, name: val || addrs[0] });
+    } else if (val) {
+      out.push({ kind: "person", field, value: val, name: val });
+    }
+  };
+  pushPerson("from", from, fromAddresses);
+  pushPerson("to", to, toAddresses);
+  for (const word of String(text || "").trim().split(/\s+/).filter(Boolean)) {
+    out.push({ kind: "subjectOrBody", value: word });
+  }
+  const parseISO = s => {
+    const m = String(s || "").trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) {
+      return null;
+    }
+    const y = +m[1], mo = +m[2], d = +m[3];
+    const dt = new Date(y, mo - 1, d);
+    return dt.getFullYear() == y && dt.getMonth() == mo - 1 && dt.getDate() == d ? dt : null;
+  };
+  const dFrom = parseISO(dateFrom);
+  if (dFrom) {
+    out.push({ kind: "dateFrom", dateMs: dFrom.getTime() - 1000 });
+  }
+  const dTo = parseISO(dateTo);
+  if (dTo) {
+    const next = new Date(dTo.getFullYear(), dTo.getMonth(), dTo.getDate() + 1);
+    out.push({ kind: "dateTo", dateMs: next.getTime() });
+  }
+  return out;
 }
 
 // Klammern für die Suchbedingungen: Thunderbird wertet eine Liste ohne
@@ -183,9 +233,22 @@ class EnhancerSuchvorschlag {
     }
   }
 
-  // Personen aus Adressbüchern und gesammelten Adressen (dieselbe Suche wie
-  // die Empfänger-Vorschläge beim Verfassen); antwortet spätestens nach 400 ms
+  // Personen aus CardBook (wenn aktiv) oder Thunderbirds Adressbüchern;
+  // antwortet spätestens nach 400 ms (bzw. 1500 ms bei CardBook)
   searchPersons(text) {
+    if (typeof CardBookBridge != "undefined" && CardBookBridge.active) {
+      return CardBookBridge.searchContacts(text, 8).then(list => {
+        const out = [];
+        for (const c of list || []) {
+          for (const address of c.addresses?.length ? c.addresses : [c.address]) {
+            if (address?.includes("@")) {
+              out.push({ name: c.name || "", address, card: c.card || "" });
+            }
+          }
+        }
+        return out;
+      }).catch(() => []);
+    }
     return new Promise(resolve => {
       const found = [];
       let done = false;
@@ -604,6 +667,523 @@ class EnhancerSuchvorschlag {
       bar.removeEventListener("blur", onBlur);
       panel.remove();
       delete w.__mcSearchSuggest;
+    });
+  }
+
+  // Mehrteilige Suchleiste ganz oben im Hauptfenster (über der Toolbar-Zeile,
+  // nur im Mail-Bereich sichtbar): Absender, Empfänger (mit CardBook-Vorschlägen),
+  // Betreff/Text und Datumsbereich – leere Felder filtern nicht
+  hookMailSearchBar(w) {
+    const doc = w?.document;
+    const toolbox = doc?.getElementById("navigation-toolbox");
+    if (!toolbox || doc.getElementById("mcSearchBar")) {
+      return;
+    }
+    const XHTML = "http://www.w3.org/1999/xhtml";
+    const el = (tag, cls) => {
+      const node = doc.createElementNS(XHTML, tag);
+      if (cls) {
+        node.className = cls;
+      }
+      return node;
+    };
+
+    const bar = el("div");
+    bar.id = "mcSearchBar";
+    bar.setAttribute("role", "search");
+
+    const state = {
+      from: "", fromAddresses: null,
+      to: "", toAddresses: null,
+      text: "",
+      dateFrom: "", dateTo: "",
+    };
+
+    const mkClear = (input, onClear) => {
+      const btn = el("button", "mc-sb-x");
+      btn.type = "button";
+      btn.textContent = "×";
+      btn.tabIndex = -1;
+      btn.hidden = true;
+      btn.addEventListener("mousedown", e => e.preventDefault());
+      btn.addEventListener("click", e => {
+        e.stopPropagation();
+        input.value = "";
+        btn.hidden = true;
+        onClear();
+      });
+      return btn;
+    };
+
+    const mkField = (cls, labelText, placeholder, onClear) => {
+      const wrap = el("div", `mc-sb-field ${cls}`);
+      const lbl = el("span", "mc-sb-label");
+      lbl.textContent = labelText;
+      const box = el("div", "mc-sb-box");
+      const input = el("input", "mc-sb-input");
+      input.type = "text";
+      if (placeholder) {
+        input.placeholder = placeholder;
+      }
+      input.autocomplete = "off";
+      const x = mkClear(input, onClear);
+      box.append(input, x);
+      wrap.append(lbl, box);
+      return { wrap, box, input, x };
+    };
+
+    let runSearch = () => {};
+
+    const fromF = mkField("mc-sb-person", tr("From"), tr("Sender or contact…"), () => {
+      state.fromAddresses = null;
+      fromF.wrap.classList.remove("mc-sb-picked");
+      fromF.input.title = "";
+      runSearch();
+    });
+    const toF = mkField("mc-sb-person", tr("To"), tr("Recipient or contact…"), () => {
+      state.toAddresses = null;
+      toF.wrap.classList.remove("mc-sb-picked");
+      toF.input.title = "";
+      runSearch();
+    });
+    const textF = mkField("mc-sb-text", tr("Subject / Body"), tr("Keywords…"), () => runSearch());
+
+    const dateWrap = el("div", "mc-sb-field mc-sb-date");
+    const dateLbl = el("span", "mc-sb-label");
+    dateLbl.textContent = tr("Date");
+
+    const mkDateInput = title => {
+      const box = el("div", "mc-sb-box mc-sb-date-box");
+      const input = el("input", "mc-sb-input mc-sb-date-input");
+      input.type = "text";
+      input.placeholder = "YYYY-MM-DD";
+      input.title = title;
+      input.autocomplete = "off";
+      const x = mkClear(input, () => runSearch());
+      const calBtn = el("button", "mc-sb-cal-btn");
+      calBtn.type = "button";
+      calBtn.textContent = "▾";
+      calBtn.title = title;
+      calBtn.tabIndex = -1;
+      box.append(input, x, calBtn);
+      return { box, input, x, calBtn };
+    };
+
+    const dFrom = mkDateInput(tr("From date"));
+    const dateSep = el("span", "mc-sb-date-sep");
+    dateSep.textContent = "–";
+    const dTo = mkDateInput(tr("To date"));
+
+    const calPop = el("div", "mc-sb-cal");
+    calPop.hidden = true;
+    dateWrap.append(dateLbl, dFrom.box, dateSep, dTo.box, calPop);
+
+    const actions = el("div", "mc-sb-actions");
+    const searchBtn = el("button", "mc-sb-btn mc-sb-btn-primary");
+    searchBtn.type = "button";
+    searchBtn.textContent = tr("Search");
+    const clearBtn = el("button", "mc-sb-btn mc-sb-btn-clear");
+    clearBtn.type = "button";
+    clearBtn.textContent = tr("Clear Search");
+    clearBtn.hidden = true;
+    actions.append(searchBtn, clearBtn);
+
+    bar.append(fromF.wrap, toF.wrap, textF.wrap, dateWrap, actions);
+    toolbox.prepend(bar);
+
+    const fmtISO = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const parseISO = s => {
+      const m = String(s || "").trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!m) {
+        return null;
+      }
+      const dt = new Date(+m[1], +m[2] - 1, +m[3]);
+      return dt.getFullYear() == +m[1] && dt.getMonth() == +m[2] - 1 && dt.getDate() == +m[3] ? dt : null;
+    };
+
+    const syncClear = () => {
+      fromF.x.hidden = !fromF.input.value;
+      toF.x.hidden = !toF.input.value;
+      textF.x.hidden = !textF.input.value;
+      dFrom.x.hidden = !dFrom.input.value;
+      dTo.x.hidden = !dTo.input.value;
+      clearBtn.hidden = !(
+        fromF.input.value.trim() || toF.input.value.trim() || textF.input.value.trim() || dFrom.input.value.trim() || dTo.input.value.trim()
+      );
+    };
+
+    const hasAny = () => !clearBtn.hidden;
+
+    runSearch = () => {
+      state.from = fromF.input.value;
+      state.to = toF.input.value;
+      state.text = textF.input.value;
+      state.dateFrom = dFrom.input.value.trim();
+      state.dateTo = dTo.input.value.trim();
+      syncClear();
+      const filters = searchBarFilters(state);
+      this.mailSearchFilters = filters;
+      this.renderSearchCaps(w);
+      this.mailSearch(w, "");
+    };
+
+    const clearAll = () => {
+      fromF.input.value = "";
+      toF.input.value = "";
+      textF.input.value = "";
+      dFrom.input.value = "";
+      dTo.input.value = "";
+      state.fromAddresses = null;
+      state.toAddresses = null;
+      fromF.wrap.classList.remove("mc-sb-picked");
+      toF.wrap.classList.remove("mc-sb-picked");
+      fromF.input.title = "";
+      toF.input.title = "";
+      calPop.hidden = true;
+      runSearch();
+    };
+
+    // Kalender-Popover mit schneller Jahres- und Monatswahl
+    let calTarget = null;
+    let calYear = 0;
+    let calMonth = 0;
+    const renderCal = () => {
+      calPop.replaceChildren();
+      const hdr = el("div", "mc-sb-cal-hdr");
+      const mkNav = (label, onClick) => {
+        const b = el("button", "mc-sb-cal-nav");
+        b.type = "button";
+        b.textContent = label;
+        b.addEventListener("click", e => {
+          e.stopPropagation();
+          onClick();
+          renderCal();
+        });
+        return b;
+      };
+      const prevY = mkNav("«", () => { calYear--; });
+      const prevM = mkNav("‹", () => {
+        if (--calMonth < 0) {
+          calMonth = 11;
+          calYear--;
+        }
+      });
+
+      const yearSel = el("select", "mc-sb-cal-sel mc-sb-cal-year");
+      const curYear = new Date().getFullYear();
+      const minY = Math.min(curYear - 15, calYear - 2);
+      const maxY = Math.max(curYear + 1, calYear + 1);
+      for (let y = maxY; y >= minY; y--) {
+        const opt = el("option");
+        opt.value = String(y);
+        opt.textContent = String(y);
+        if (y == calYear) {
+          opt.selected = true;
+        }
+        yearSel.appendChild(opt);
+      }
+      yearSel.addEventListener("change", e => {
+        e.stopPropagation();
+        calYear = +yearSel.value;
+        renderCal();
+      });
+
+      const monthSel = el("select", "mc-sb-cal-sel mc-sb-cal-month");
+      for (let m = 0; m < 12; m++) {
+        const opt = el("option");
+        opt.value = String(m);
+        opt.textContent = String(m + 1).padStart(2, "0");
+        if (m == calMonth) {
+          opt.selected = true;
+        }
+        monthSel.appendChild(opt);
+      }
+      monthSel.addEventListener("change", e => {
+        e.stopPropagation();
+        calMonth = +monthSel.value;
+        renderCal();
+      });
+
+      const nextM = mkNav("›", () => {
+        if (++calMonth > 11) {
+          calMonth = 0;
+          calYear++;
+        }
+      });
+      const nextY = mkNav("»", () => { calYear++; });
+      hdr.append(prevY, prevM, yearSel, monthSel, nextM, nextY);
+
+      const grid = el("div", "mc-sb-cal-grid");
+      for (const dw of ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]) {
+        const cell = el("span", "mc-sb-cal-dow");
+        cell.textContent = dw;
+        grid.appendChild(cell);
+      }
+      const first = new Date(calYear, calMonth, 1);
+      const offset = (first.getDay() + 6) % 7;
+      const start = new Date(calYear, calMonth, 1 - offset);
+      const todayISO = fmtISO(new Date());
+      const selISO = calTarget?.input.value.trim() || "";
+      for (let i = 0; i < 42; i++) {
+        const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+        const iso = fmtISO(d);
+        const btn = el("button", "mc-sb-cal-day");
+        btn.type = "button";
+        if (d.getMonth() != calMonth) {
+          btn.classList.add("mc-sb-out");
+        }
+        if (iso == todayISO) {
+          btn.classList.add("mc-sb-today");
+        }
+        if (iso == selISO) {
+          btn.classList.add("mc-sb-sel");
+        }
+        btn.textContent = String(d.getDate());
+        btn.addEventListener("click", e => {
+          e.stopPropagation();
+          if (calTarget) {
+            calTarget.input.value = iso;
+          }
+          calPop.hidden = true;
+          runSearch();
+        });
+        grid.appendChild(btn);
+      }
+
+      const quick = el("div", "mc-sb-cal-quick");
+      const addQuick = (label, days) => {
+        const b = el("button", "mc-sb-cal-qbtn");
+        b.type = "button";
+        b.textContent = label;
+        b.addEventListener("click", e => {
+          e.stopPropagation();
+          const now = new Date();
+          const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days);
+          dFrom.input.value = fmtISO(from);
+          dTo.input.value = fmtISO(now);
+          calPop.hidden = true;
+          runSearch();
+        });
+        quick.appendChild(b);
+      };
+      addQuick(tr("Today"), 0);
+      addQuick("7d", 6);
+      addQuick("30d", 29);
+
+      calPop.append(hdr, grid, quick);
+    };
+
+    const openCal = target => {
+      if (!calPop.hidden && calTarget === target) {
+        calPop.hidden = true;
+        return;
+      }
+      calTarget = target;
+      const base = parseISO(target.input.value) || new Date();
+      calYear = base.getFullYear();
+      calMonth = base.getMonth();
+      renderCal();
+      calPop.hidden = false;
+    };
+
+    for (const df of [dFrom, dTo]) {
+      df.calBtn.addEventListener("mousedown", e => e.preventDefault());
+      df.calBtn.addEventListener("click", e => {
+        e.stopPropagation();
+        openCal(df);
+      });
+      df.input.addEventListener("input", syncClear);
+      df.input.addEventListener("keydown", e => {
+        if (e.key == "Enter") {
+          e.preventDefault();
+          calPop.hidden = true;
+          runSearch();
+        } else if (e.key == "Escape") {
+          e.preventDefault();
+          if (!calPop.hidden) {
+            calPop.hidden = true;
+          } else if (hasAny()) {
+            clearAll();
+          }
+        }
+      });
+    }
+    const onDocDown = e => {
+      if (!calPop.hidden && !dateWrap.contains(e.target)) {
+        calPop.hidden = true;
+      }
+    };
+    doc.addEventListener("mousedown", onDocDown);
+
+    // Kontakt-Vorschläge (CardBook oder Thunderbird-Adressbuch) für Absender / Empfänger
+    const wirePerson = (field, addrKey, wrap, input) => {
+      const pop = el("div", "mc-sb-pop");
+      pop.hidden = true;
+      wrap.appendChild(pop);
+      let rows = [];
+      let idx = -1;
+      let timer = null;
+      let reqId = 0;
+
+      const close = () => {
+        clearTimeout(timer);
+        pop.hidden = true;
+        pop.replaceChildren();
+        rows = [];
+        idx = -1;
+      };
+
+      const mark = n => {
+        idx = n;
+        Array.from(pop.children).forEach((node, i) => node.classList.toggle("mc-sb-active", i == idx));
+      };
+
+      const pick = row => {
+        if (!row) {
+          return;
+        }
+        input.value = row.name || row.address;
+        state[addrKey] = row.addresses?.length ? row.addresses : [row.address];
+        wrap.classList.add("mc-sb-picked");
+        input.title = state[addrKey].join(", ");
+        close();
+        runSearch();
+      };
+
+      const render = list => {
+        pop.replaceChildren();
+        rows = list;
+        idx = -1;
+        if (!rows.length) {
+          pop.hidden = true;
+          return;
+        }
+        for (const row of rows) {
+          const item = el("div", "mc-sb-pop-row");
+          const n = el("span", "mc-sb-pop-name");
+          n.textContent = row.name || row.address;
+          const a = el("span", "mc-sb-pop-addr");
+          a.textContent = row.address;
+          item.append(n, a);
+          item.addEventListener("mousedown", e => {
+            e.preventDefault();
+            pick(row);
+          });
+          pop.appendChild(item);
+        }
+        pop.hidden = false;
+      };
+
+      const onInput = () => {
+        state[addrKey] = null;
+        wrap.classList.remove("mc-sb-picked");
+        input.title = "";
+        syncClear();
+        clearTimeout(timer);
+        const q = input.value.trim();
+        if (!q) {
+          close();
+          return;
+        }
+        const id = ++reqId;
+        timer = setTimeout(async () => {
+          const found = await this.searchPersons(q);
+          if (id != reqId || doc.activeElement != input) {
+            return;
+          }
+          const grouped = [];
+          const byCard = new Map();
+          const seenAddr = new Set();
+          for (const p of found || []) {
+            const addr = (p?.address || "").trim();
+            const key = addr.toLowerCase();
+            if (!addr.includes("@") || seenAddr.has(key)) {
+              continue;
+            }
+            seenAddr.add(key);
+            const cid = p.card || "";
+            const existing = cid && byCard.get(cid);
+            if (existing) {
+              existing.addresses.push(addr);
+              continue;
+            }
+            if (grouped.length >= 6) {
+              continue;
+            }
+            const entry = { name: (p.name || "").trim() || addr, address: addr, addresses: [addr] };
+            grouped.push(entry);
+            if (cid) {
+              byCard.set(cid, entry);
+            }
+          }
+          render(grouped);
+        }, 150);
+      };
+
+      const onKeyDown = e => {
+        if (!pop.hidden && rows.length) {
+          if (e.key == "ArrowDown") {
+            e.preventDefault();
+            mark((idx + 1) % rows.length);
+            return;
+          }
+          if (e.key == "ArrowUp") {
+            e.preventDefault();
+            mark(idx <= 0 ? rows.length - 1 : idx - 1);
+            return;
+          }
+          if (e.key == "Enter" && idx >= 0) {
+            e.preventDefault();
+            pick(rows[idx]);
+            return;
+          }
+          if (e.key == "Escape") {
+            e.preventDefault();
+            close();
+            return;
+          }
+        }
+        if (e.key == "Enter") {
+          e.preventDefault();
+          close();
+          runSearch();
+        } else if (e.key == "Escape") {
+          e.preventDefault();
+          if (hasAny()) {
+            clearAll();
+          }
+        }
+      };
+
+      input.addEventListener("input", onInput);
+      input.addEventListener("keydown", onKeyDown);
+      input.addEventListener("blur", () => w.setTimeout(close, 150));
+      return () => clearTimeout(timer);
+    };
+
+    const stopFrom = wirePerson("from", "fromAddresses", fromF.wrap, fromF.input);
+    const stopTo = wirePerson("to", "toAddresses", toF.wrap, toF.input);
+
+    const onTextInput = () => syncClear();
+    const onTextKey = e => {
+      if (e.key == "Enter") {
+        e.preventDefault();
+        runSearch();
+      } else if (e.key == "Escape" && hasAny()) {
+        e.preventDefault();
+        clearAll();
+      }
+    };
+    textF.input.addEventListener("input", onTextInput);
+    textF.input.addEventListener("keydown", onTextKey);
+    searchBtn.addEventListener("click", runSearch);
+    clearBtn.addEventListener("click", clearAll);
+
+    this.restorers.push(() => {
+      doc.removeEventListener("mousedown", onDocDown);
+      stopFrom();
+      stopTo();
+      bar.remove();
     });
   }
 }
