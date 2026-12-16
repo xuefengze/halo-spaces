@@ -13198,6 +13198,7 @@ class CardEnhancer {
       hookSearchForwarding();
       hookSuggestWidth();
       this.hookSearchSuggest(w);
+      this.hookMailSearchBar(w);
       hookHelpMenu();
       hookPreviewMenu();
       hookLightMessage();

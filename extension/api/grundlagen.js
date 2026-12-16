@@ -1259,6 +1259,59 @@ const CardBookBridge = {
     await this.sendExternal({ query: "simpleMailRedirection.openBook" });
     return true;
   },
+
+  // Kontakte aus CardBooks simpleMailRedirection.contacts in { name, address, addresses, card } umwandeln
+  normalizeSearchContacts(cards, limit = 8) {
+    if (!Array.isArray(cards)) {
+      return [];
+    }
+    const out = [];
+    const seen = new Set();
+    for (const card of cards) {
+      if (!card || card.isAList) {
+        continue;
+      }
+      const addrs = [];
+      const pushAddr = v => {
+        const s = String(v || "").trim();
+        const k = s.toLowerCase();
+        if (s.includes("@") && !addrs.some(a => a.toLowerCase() == k)) {
+          addrs.push(s);
+        }
+      };
+      if (Array.isArray(card.emails)) {
+        card.emails.forEach(pushAddr);
+      }
+      if (Array.isArray(card.email)) {
+        for (const row of card.email) {
+          pushAddr(Array.isArray(row) ? (Array.isArray(row[0]) ? row[0][0] : row[0]) : row);
+        }
+      }
+      if (!addrs.length) {
+        continue;
+      }
+      const cardId = String(card.cbid || (card.dirPrefId && card.uid ? `${card.dirPrefId}::${card.uid}` : addrs[0].toLowerCase()));
+      if (seen.has(cardId)) {
+        continue;
+      }
+      seen.add(cardId);
+      const name = String(card.fn || [card.firstname, card.lastname].filter(Boolean).join(" ") || "").trim();
+      out.push({ name: name || addrs[0], address: addrs[0], addresses: addrs, card: cardId });
+      if (out.length >= limit) {
+        break;
+      }
+    }
+    return out;
+  },
+
+  async searchContacts(text, limit = 8) {
+    const term = String(text || "").trim();
+    if (!this.active || !term) {
+      return [];
+    }
+    const raw = await this.sendExternal({ query: "simpleMailRedirection.contacts", search: term }, 1500);
+    return this.normalizeSearchContacts(raw, limit);
+  },
 };
 
 class LogoCache {
