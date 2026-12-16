@@ -1482,7 +1482,6 @@ class EnhancerMailkarten {
     shorten();
     run();
     this.hookNotificationLayout(doc);
-    this.hookHoverActions(doc);
     this.hookAttachmentQuickLook(doc);
     this.addWinRestorer(win, () => {
       mo.disconnect();

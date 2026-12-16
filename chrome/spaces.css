@@ -14238,36 +14238,6 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
 }
 
 #mcHoverActions {
-  position: absolute !important;
-  /* left statt inset-inline-start: die Mitte hängt nicht von der
-     Schreibrichtung ab (rechts nach links stünde sie sonst daneben) */
-  left: 50% !important;
-  /* ganz im Kopf statt halb über der Linie: ragt sie in den Mailtext,
-     verdeckt ihn der Nachrichten-Browser bei manchen Add-ons zur Hälfte */
-  bottom: 3px !important;
-  transform: translateX(-50%) !important;
-  z-index: 5 !important;
-  /* als Kind von Thunderbirds Kopf-Raster sonst auf 0 gestaucht */
-  width: max-content !important;
-  display: flex !important;
-  align-items: center !important;
-  gap: 2px !important;
-  padding: 2px 6px !important;
-  border-radius: var(--mt-radius-capsule, 999px) !important;
-  background: var(--mt-window) !important;
-  box-shadow: 0 0 0 0.5px var(--mt-separator), 0 1px 3px rgba(0, 0, 0, 0.08) !important;
-  opacity: 0 !important;
-  pointer-events: none !important;
-  /* ohne !important – so kann der Test die Überblendung abschalten */
-  transition: opacity 150ms ease;
-}
-
-:root:hover #mcHoverActions {
-  opacity: 1 !important;
-  pointer-events: auto !important;
-}
-
-:root[mc-standalone] #mcHoverActions {
   display: none !important;
 }
 
